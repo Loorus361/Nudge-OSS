@@ -87,15 +87,26 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
             return true
         }()
 
+        let petrolColor = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.294, green: 0.647, blue: 0.686, alpha: 1.0)
+                : UIColor(red: 0.122, green: 0.357, blue: 0.388, alpha: 1.0)
+        }
+        let amberColor = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.96, green: 0.64, blue: 0.38, alpha: 1.0)
+                : UIColor(red: 0.82, green: 0.45, blue: 0.20, alpha: 1.0)
+        }
+
         let secondaryButton: ShieldConfiguration.Label? = canUnlock
             ? ShieldConfiguration.Label(
                 text: "+\(match?.policy.extensionMinutes ?? 10) Min. · Hürde",
-                color: .systemIndigo
+                color: amberColor
             )
             : nil
 
-        let icon = UIImage(systemName: "hourglass.circle.fill")?
-            .withTintColor(.systemIndigo, renderingMode: .alwaysOriginal)
+        let icon = UIImage(systemName: "pause.circle.fill")?
+            .withTintColor(petrolColor, renderingMode: .alwaysOriginal)
 
         return ShieldConfiguration(
             backgroundBlurStyle: .systemThickMaterial,
@@ -107,7 +118,7 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
                 color: .secondaryLabel
             ),
             primaryButtonLabel: ShieldConfiguration.Label(text: "Okay, schließen", color: .white),
-            primaryButtonBackgroundColor: .systemIndigo,
+            primaryButtonBackgroundColor: petrolColor,
             secondaryButtonLabel: secondaryButton
         )
     }

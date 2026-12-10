@@ -58,7 +58,7 @@ struct TodayView: View {
             if appState.familyControlsStatus != .approved {
                 permissionRow(
                     icon: "hourglass.badge.plus",
-                    color: .indigo,
+                    color: .accentColor,
                     title: "Bildschirmzeit erlauben",
                     subtitle: "Wird benötigt, um Apps & Websites zu pausieren.",
                     buttonTitle: "Erlauben"

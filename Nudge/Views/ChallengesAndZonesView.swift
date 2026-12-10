@@ -69,7 +69,7 @@ struct ChallengesAndZonesView: View {
                     ForEach(appState.config.nfcTags) { tag in
                         HStack {
                             Image(systemName: "wave.3.right.circle.fill")
-                                .foregroundStyle(.indigo)
+                                .foregroundStyle(Color.accentColor)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(tag.name).font(.headline)
                                 Text(tagSubtitle(tag))
