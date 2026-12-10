@@ -65,7 +65,7 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
                 state.appendEvent("Verlängerung vorbei: \(ruleName)", date: now)
             }
             DeviceActivityCenter().stopMonitoring([NudgeConstants.unlockActivityName(forRuleID: id)])
-            NudgeEngine.recomputeAndApplyShields(store: store, now: now)
+            NudgeEngine.syncSchedulesAndShields(store: store, resetLearningMonitors: true, now: now)
             return
         }
 
@@ -127,8 +127,8 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
                 now: now
             )
 
-            // Reschedule monitor for next learning threshold step
-            NudgeEngine.syncSchedulesAndShields(store: store, now: now)
+            // Reschedule monitor for next fresh learning round
+            NudgeEngine.syncSchedulesAndShields(store: store, resetLearningMonitors: true, now: now)
 
             NudgeNotifications.sendEarnReward(
                 title: "Stark! \(required) Min. Lernzeit geschafft",

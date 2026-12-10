@@ -1,5 +1,6 @@
 import SwiftUI
 import FamilyControls
+import DeviceActivity
 import NudgeCore
 
 struct TodayView: View {
@@ -380,8 +381,12 @@ struct TodayView: View {
     // MARK: - Recent Events
 
     private var eventsSection: some View {
-        Section {
+        let activeMonitors = DeviceActivityCenter().activities.count
+        return Section {
             DisclosureGroup("Letzte Ereignisse (\(appState.runtimeState.recentEvents.count))", isExpanded: $showRecentEvents) {
+                Text("Aktive Bildschirmzeit-Monitore: \(activeMonitors)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
                 ForEach(appState.runtimeState.recentEvents, id: \.self) { line in
                     Text(line)
                         .font(.caption)

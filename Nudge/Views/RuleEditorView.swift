@@ -169,7 +169,7 @@ struct RuleEditorView: View {
                             }
 
                             Picker("Benötigte Lernzeit", selection: $rule.unlockPolicy.learningRequiredMinutes) {
-                                ForEach([5, 10, 15, 20, 30], id: \.self) { min in
+                                ForEach([1, 2, 5, 10, 15, 20, 30], id: \.self) { min in
                                     Text("\(min) Min. lernen").tag(min)
                                 }
                             }

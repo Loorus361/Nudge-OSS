@@ -101,7 +101,7 @@ final class AppState {
         config = updated
         store.saveConfiguration(updated)
         locationManager.syncMonitoredZones(updated.zones)
-        NudgeEngine.syncSchedulesAndShields(store: store)
+        NudgeEngine.syncSchedulesAndShields(store: store, resetLearningMonitors: true)
         reloadStateFromStore()
     }
 

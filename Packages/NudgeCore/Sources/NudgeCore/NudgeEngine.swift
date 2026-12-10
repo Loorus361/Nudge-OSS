@@ -121,21 +121,49 @@ public enum NudgeEngine {
     // MARK: - DeviceActivity Schedule Synchronization
 
     /// Synchronizes all DeviceActivity schedules & usage threshold events for active rules,
-    /// shared budget, and positive learning-app earn rules.
+    /// shared budget, and per-rule learning-app unlocks.
+    /// Pass `resetLearningMonitors: true` only when configuration changes or after a learning goal / unlock cycle finishes,
+    /// so opening Nudge does NOT accidentally reset an in-progress learning timer.
     public static func syncSchedulesAndShields(
         store: NudgeStore = .shared,
+        resetLearningMonitors: Bool = false,
         now: Date = Date()
     ) {
         let config = store.loadConfiguration()
         let state = store.loadRuntimeState(now: now)
         let center = DeviceActivityCenter()
 
-        // Preserve any active temporary unlock monitors so we don't accidentally cancel an ongoing bonus timer
-        let preservedUnlockActivities = Set(
+        // Preserve active temporary unlock monitors AND (unless config changed) in-progress learning monitors!
+        var preservedActivities = Set(
             state.activeUsageUnlockRuleIDs.map { NudgeConstants.unlockActivityName(forRuleID: $0) }
-        ).union(state.activeSharedBudgetUsageUnlock ? [NudgeConstants.sharedBudgetUnlockActivityName] : [])
+        )
+        if state.activeSharedBudgetUsageUnlock {
+            preservedActivities.insert(NudgeConstants.sharedBudgetUnlockActivityName)
+        }
 
-        let activitiesToStop = center.activities.filter { !preservedUnlockActivities.contains($0) }
+        let activeLearningRuleIDs = Set(
+            config.rules
+                .filter { rule in
+                    rule.isEnabled
+                        && rule.unlockPolicy.allowUnlock
+                        && rule.unlockPolicy.allowLearningApp
+                        && rule.unlockPolicy.hasLearningApps
+                        && rule.unlockPolicy.learningRequiredMinutes > 0
+                        && (rule.zoneID == nil || state.activeZoneIDs.contains(rule.zoneID!))
+                }
+                .map(\.id)
+        )
+
+        if !resetLearningMonitors {
+            for id in activeLearningRuleIDs {
+                let name = NudgeConstants.ruleLearningActivityName(forRuleID: id)
+                if center.activities.contains(name) {
+                    preservedActivities.insert(name)
+                }
+            }
+        }
+
+        let activitiesToStop = center.activities.filter { !preservedActivities.contains($0) }
         if !activitiesToStop.isEmpty {
             center.stopMonitoring(activitiesToStop)
         }
@@ -237,26 +265,36 @@ public enum NudgeEngine {
             }
         }
 
-        // 3. Per-Rule Learning-App Unlocks (e.g., 10 Min. Koreanisch -> unlocks THIS rule)
-        for rule in config.rules where rule.isEnabled && rule.unlockPolicy.allowUnlock && rule.unlockPolicy.allowLearningApp && rule.unlockPolicy.hasLearningApps && rule.unlockPolicy.learningRequiredMinutes > 0 {
-            if let zoneID = rule.zoneID, !state.activeZoneIDs.contains(zoneID) {
+        // 3. Per-Rule Learning-App Unlocks (e.g., 5 Min. Koreanisch -> unlocks THIS rule)
+        // Uses `includesPastActivity: false` so it counts fresh learning minutes from right now,
+        // and only starts if not already preserved (so opening Nudge doesn't reset progress).
+        for rule in config.rules where activeLearningRuleIDs.contains(rule.id) {
+            let activityName = NudgeConstants.ruleLearningActivityName(forRuleID: rule.id)
+            if preservedActivities.contains(activityName) {
                 continue
             }
+
             let sel = rule.unlockPolicy.learningSelection
-            let earnedSoFar = state.earnedCountByEarnRule[rule.id] ?? 0
-            let nextThresholdMinutes = (earnedSoFar + 1) * rule.unlockPolicy.learningRequiredMinutes
+            let requiredMinutes = rule.unlockPolicy.learningRequiredMinutes
 
             let event = DeviceActivityEvent(
                 applications: sel.applicationTokens,
                 categories: sel.categoryTokens,
                 webDomains: sel.webDomainTokens,
-                threshold: DateComponents(minute: nextThresholdMinutes)
+                threshold: DateComponents(minute: requiredMinutes),
+                includesPastActivity: false
             )
-            try? center.startMonitoring(
-                NudgeConstants.ruleLearningActivityName(forRuleID: rule.id),
-                during: fullDaySchedule,
-                events: [NudgeConstants.ruleLearningGoalEventName(forRuleID: rule.id): event]
-            )
+            do {
+                try center.startMonitoring(
+                    activityName,
+                    during: fullDaySchedule,
+                    events: [NudgeConstants.ruleLearningGoalEventName(forRuleID: rule.id): event]
+                )
+            } catch {
+                store.mutateRuntimeState(now: now) { st in
+                    st.appendEvent("Lern-Monitor Fehler (\(rule.name)): \(error.localizedDescription)", date: now)
+                }
+            }
         }
 
         // 4. Legacy global Earn Rules (kept for backward compatibility if any exist)
