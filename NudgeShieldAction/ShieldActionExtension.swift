@@ -61,15 +61,17 @@ final class ShieldActionExtension: ShieldActionDelegate {
                 state.pendingUnlockTarget = match.target
             }
 
-            NudgeNotifications.sendUnlockPrompt(
-                title: "Hürde starten · \(match.title)",
-                body: "Tippe hier, um +\(match.policy.extensionMinutes) Min. über Nudge freizuschalten.",
-                target: match.target
-            )
-
-            // .defer keeps the shield in place while the notification banner drops right on top.
-            // Tapping the banner opens Nudge straight to the challenge screen.
-            completionHandler(.defer)
+            if #available(iOS 26.5, *) {
+                // Opens Nudge directly in the foreground without needing a notification detour!
+                completionHandler(.openParentalControlsApp)
+            } else {
+                NudgeNotifications.sendUnlockPrompt(
+                    title: "Hürde starten · \(match.title)",
+                    body: "Tippe hier, um +\(match.policy.extensionMinutes) Min. über Nudge freizuschalten.",
+                    target: match.target
+                )
+                completionHandler(.defer)
+            }
 
         default:
             completionHandler(.close)

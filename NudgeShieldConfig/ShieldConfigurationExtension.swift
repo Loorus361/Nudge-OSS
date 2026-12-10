@@ -89,7 +89,7 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
 
         let secondaryButton: ShieldConfiguration.Label? = canUnlock
             ? ShieldConfiguration.Label(
-                text: "+\(match?.policy.extensionMinutes ?? 10) Min. über Hürde",
+                text: "+\(match?.policy.extensionMinutes ?? 10) Min. · Hürde",
                 color: .systemIndigo
             )
             : nil
