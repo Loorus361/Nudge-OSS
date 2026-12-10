@@ -1,0 +1,148 @@
+name: Nudge
+options:
+  bundleIdPrefix: org.example
+  developmentLanguage: de
+  deploymentTarget:
+    iOS: "18.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+
+packages:
+  NudgeCore:
+    path: Packages/NudgeCore
+
+targets:
+  Nudge:
+    type: application
+    platform: iOS
+    sources:
+      - path: Nudge
+    info:
+      path: Nudge/Info.plist
+      properties:
+        CFBundleDisplayName: Nudge
+        CFBundleURLTypes:
+          - CFBundleURLName: org.example.Nudge
+            CFBundleURLSchemes:
+              - nudge
+        UIBackgroundModes:
+          - location
+        NSLocationWhenInUseUsageDescription: Nudge erkennt deine gespeicherten Orte (z. B. Zuhause oder Arbeit), um passende Bildschirmzeit-Regeln automatisch zu aktivieren.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Nudge erkennt im Hintergrund, wann du Zuhause oder auf der Arbeit ankommst oder gehst, damit deine Regeln automatisch greifen.
+        NFCReaderUsageDescription: Nudge liest deine NFC-Tags aus, um sie anzulernen und als physische Freischalt-Hürde zu nutzen.
+        NSCameraUsageDescription: Nudge nutzt die Kamera ausschließlich, um deinen hinterlegten QR-Code als Freischalt-Hürde zu scannen.
+        com.apple.developer.nfc.readersession.iso7816.select-identifiers: []
+    dependencies:
+      - package: NudgeCore
+      - target: NudgeMonitor
+        embed: true
+        codeSign: true
+      - target: NudgeShieldConfig
+        embed: true
+        codeSign: true
+      - target: NudgeShieldAction
+        embed: true
+        codeSign: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.Nudge
+        PRODUCT_NAME: Nudge
+        CODE_SIGN_ENTITLEMENTS: Nudge/Nudge.entitlements
+        INFOPLIST_KEY_CFBundleDisplayName: Nudge
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    scheme:
+      gatherCoverageData: false
+
+  NudgeMonitor:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: NudgeMonitor
+    info:
+      path: NudgeMonitor/Info.plist
+      properties:
+        CFBundleDisplayName: Nudge Monitor
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).DeviceActivityMonitorExtension
+    dependencies:
+      - package: NudgeCore
+      - sdk: DeviceActivity.framework
+      - sdk: ManagedSettings.framework
+      - sdk: FamilyControls.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.Nudge.Monitor
+        PRODUCT_NAME: NudgeMonitor
+        PRODUCT_MODULE_NAME: NudgeMonitor
+        CODE_SIGN_ENTITLEMENTS: NudgeMonitor/NudgeMonitor.entitlements
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  NudgeShieldConfig:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: NudgeShieldConfig
+    info:
+      path: NudgeShieldConfig/Info.plist
+      properties:
+        CFBundleDisplayName: Nudge Shield Config
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ManagedSettingsUI.shield-configuration-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShieldConfigurationExtension
+    dependencies:
+      - package: NudgeCore
+      - sdk: ManagedSettings.framework
+      - sdk: ManagedSettingsUI.framework
+      - sdk: FamilyControls.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.Nudge.ShieldConfig
+        PRODUCT_NAME: NudgeShieldConfig
+        PRODUCT_MODULE_NAME: NudgeShieldConfig
+        CODE_SIGN_ENTITLEMENTS: NudgeShieldConfig/NudgeShieldConfig.entitlements
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  NudgeShieldAction:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: NudgeShieldAction
+    info:
+      path: NudgeShieldAction/Info.plist
+      properties:
+        CFBundleDisplayName: Nudge Shield Action
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ManagedSettings.shield-action-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShieldActionExtension
+    dependencies:
+      - package: NudgeCore
+      - sdk: ManagedSettings.framework
+      - sdk: FamilyControls.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.Nudge.ShieldAction
+        PRODUCT_NAME: NudgeShieldAction
+        PRODUCT_MODULE_NAME: NudgeShieldAction
+        CODE_SIGN_ENTITLEMENTS: NudgeShieldAction/NudgeShieldAction.entitlements
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
