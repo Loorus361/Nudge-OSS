@@ -10,6 +10,7 @@ struct ActiveChallengeContext: Identifiable, Sendable {
     let title: String
     let extensionMinutes: Int
     let challenge: GeneratedChallenge
+    let learningAlternativeMinutes: Int?
     let isTestMode: Bool
     let isEmergencySettingsUnlock: Bool
 }
@@ -203,6 +204,7 @@ final class AppState {
             title: "Einstellungen entsperren",
             extensionMinutes: 0,
             challenge: challenge,
+            learningAlternativeMinutes: nil,
             isTestMode: false,
             isEmergencySettingsUnlock: true
         )
@@ -252,11 +254,15 @@ final class AppState {
                 availableTags: config.nfcTags,
                 qrConfig: config.qrConfig
             )
+            let learningAlt: Int? = (rule.unlockPolicy.allowLearningApp && rule.unlockPolicy.hasLearningApps)
+                ? rule.unlockPolicy.learningRequiredMinutes
+                : nil
             activeChallenge = ActiveChallengeContext(
                 target: target,
                 title: rule.name,
                 extensionMinutes: rule.unlockPolicy.extensionMinutes,
                 challenge: challenge,
+                learningAlternativeMinutes: learningAlt,
                 isTestMode: false,
                 isEmergencySettingsUnlock: false
             )
@@ -279,6 +285,7 @@ final class AppState {
                 title: "Gemeinsames Tagesbudget",
                 extensionMinutes: policy.extensionMinutes,
                 challenge: challenge,
+                learningAlternativeMinutes: nil,
                 isTestMode: false,
                 isEmergencySettingsUnlock: false
             )
@@ -306,6 +313,7 @@ final class AppState {
             title: "Test-Hürde",
             extensionMinutes: 10,
             challenge: challenge,
+            learningAlternativeMinutes: nil,
             isTestMode: true,
             isEmergencySettingsUnlock: false
         )

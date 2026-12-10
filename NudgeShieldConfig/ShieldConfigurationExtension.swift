@@ -49,7 +49,6 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
         webDomain: WebDomainToken?
     ) -> ShieldConfiguration {
         let store = NudgeStore.shared
-        let config = store.loadConfiguration()
         let match = NudgeEngine.matchingShieldedTarget(
             application: application,
             category: category,
@@ -76,8 +75,8 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
             subtitleLines.append("Diese App ist aktuell über Nudge pausiert.")
         }
 
-        if let earnRule = config.earnRules.first(where: { $0.isEnabled && $0.hasLearningApps }) {
-            subtitleLines.append("Oder: \(earnRule.requiredMinutes) Min. „\(earnRule.name)“ für +\(earnRule.rewardMinutes) Min.")
+        if let match, match.policy.allowUnlock, match.policy.allowLearningApp, match.policy.hasLearningApps {
+            subtitleLines.append("Oder: \(match.policy.learningRequiredMinutes) Min. Lern-App nutzen → +\(match.policy.extensionMinutes) Min.")
         }
 
         let canUnlock: Bool = {

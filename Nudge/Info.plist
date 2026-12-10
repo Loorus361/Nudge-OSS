@@ -43,7 +43,5 @@
 	<array>
 		<string>location</string>
 	</array>
-	<key>com.apple.developer.nfc.readersession.iso7816.select-identifiers</key>
-	<array/>
 </dict>
 </plist>

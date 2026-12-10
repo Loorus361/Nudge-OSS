@@ -107,7 +107,37 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
             return
         }
 
-        // 7. Earn rule reached (e.g., Korean learning app -> reward minutes!)
+        // 7. Per-rule learning-app unlock reached (e.g., Korean app -> unlocks this specific rule)
+        if raw.hasPrefix("rule_learn_goal_"),
+           let id = UUID(uuidString: String(raw.dropFirst(16))),
+           let rule = config.rules.first(where: { $0.id == id }) {
+            let reward = rule.unlockPolicy.extensionMinutes
+            let required = rule.unlockPolicy.learningRequiredMinutes
+            store.mutateRuntimeState(now: now) { state in
+                state.earnedCountByEarnRule[id, default: 0] += 1
+                state.appendEvent("Lernzeit geschafft: +\(reward) Min. für \(rule.name)", date: now)
+            }
+
+            NudgeEngine.grantTemporaryUnlock(
+                for: .rule(rule.id),
+                minutes: reward,
+                reason: "Lernzeit (\(required) Min.)",
+                countAsExtension: false,
+                store: store,
+                now: now
+            )
+
+            // Reschedule monitor for next learning threshold step
+            NudgeEngine.syncSchedulesAndShields(store: store, now: now)
+
+            NudgeNotifications.sendEarnReward(
+                title: "Stark! \(required) Min. Lernzeit geschafft",
+                body: "„\(rule.name)“ ist jetzt für +\(reward) Minuten freigeschaltet."
+            )
+            return
+        }
+
+        // 8. Legacy global earn rule reached
         if raw.hasPrefix("earn_goal_"),
            let id = UUID(uuidString: String(raw.dropFirst(10))),
            let earnRule = config.earnRules.first(where: { $0.id == id }) {

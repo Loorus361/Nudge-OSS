@@ -237,7 +237,29 @@ public enum NudgeEngine {
             }
         }
 
-        // 3. Earn Rules (e.g., Korean Learning App unlocks YouTube)
+        // 3. Per-Rule Learning-App Unlocks (e.g., 10 Min. Koreanisch -> unlocks THIS rule)
+        for rule in config.rules where rule.isEnabled && rule.unlockPolicy.allowUnlock && rule.unlockPolicy.allowLearningApp && rule.unlockPolicy.hasLearningApps && rule.unlockPolicy.learningRequiredMinutes > 0 {
+            if let zoneID = rule.zoneID, !state.activeZoneIDs.contains(zoneID) {
+                continue
+            }
+            let sel = rule.unlockPolicy.learningSelection
+            let earnedSoFar = state.earnedCountByEarnRule[rule.id] ?? 0
+            let nextThresholdMinutes = (earnedSoFar + 1) * rule.unlockPolicy.learningRequiredMinutes
+
+            let event = DeviceActivityEvent(
+                applications: sel.applicationTokens,
+                categories: sel.categoryTokens,
+                webDomains: sel.webDomainTokens,
+                threshold: DateComponents(minute: nextThresholdMinutes)
+            )
+            try? center.startMonitoring(
+                NudgeConstants.ruleLearningActivityName(forRuleID: rule.id),
+                during: fullDaySchedule,
+                events: [NudgeConstants.ruleLearningGoalEventName(forRuleID: rule.id): event]
+            )
+        }
+
+        // 4. Legacy global Earn Rules (kept for backward compatibility if any exist)
         for earnRule in config.earnRules where earnRule.isEnabled && earnRule.hasLearningApps && earnRule.requiredMinutes > 0 {
             let sel = earnRule.learningSelection
             let earnedSoFar = state.earnedCountByEarnRule[earnRule.id] ?? 0

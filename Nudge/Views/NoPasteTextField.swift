@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// A UITextField wrapper that blocks Paste, Copy, Cut, and Select actions,
-/// ensuring code & emoji challenges actually require manual typing.
+/// and properly respects SwiftUI proposed widths so it never pushes content off-screen.
 struct NoPasteTextField: UIViewRepresentable {
     @Binding var text: String
     let placeholder: String
@@ -12,7 +12,7 @@ struct NoPasteTextField: UIViewRepresentable {
         let field = RestrictedTextField()
         field.placeholder = placeholder
         field.borderStyle = .roundedRect
-        field.font = UIFont.monospacedSystemFont(ofSize: 20, weight: .medium)
+        field.font = UIFont.monospacedSystemFont(ofSize: 17, weight: .medium)
         field.autocorrectionType = .no
         field.autocapitalizationType = .none
         field.spellCheckingType = .no
@@ -20,10 +20,12 @@ struct NoPasteTextField: UIViewRepresentable {
         field.smartDashesType = .no
         field.smartInsertDeleteType = .no
         field.clearButtonMode = .whileEditing
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.delegate = context.coordinator
         field.addTarget(context.coordinator, action: #selector(Coordinator.textChanged(_:)), for: .editingChanged)
         if autoFocus {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 field.becomeFirstResponder()
             }
         }
@@ -34,6 +36,10 @@ struct NoPasteTextField: UIViewRepresentable {
         if uiView.text != text {
             uiView.text = text
         }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: RestrictedTextField, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 280, height: 46)
     }
 
     func makeCoordinator() -> Coordinator {

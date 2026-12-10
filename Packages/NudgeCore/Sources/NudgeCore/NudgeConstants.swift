@@ -54,4 +54,12 @@ public enum NudgeConstants {
     public static func earnGoalEventName(forEarnRuleID id: UUID) -> DeviceActivityEvent.Name {
         DeviceActivityEvent.Name("earn_goal_\(id.uuidString)")
     }
+
+    public static func ruleLearningActivityName(forRuleID id: UUID) -> DeviceActivityName {
+        DeviceActivityName("rule_learn_\(id.uuidString)")
+    }
+
+    public static func ruleLearningGoalEventName(forRuleID id: UUID) -> DeviceActivityEvent.Name {
+        DeviceActivityEvent.Name("rule_learn_goal_\(id.uuidString)")
+    }
 }

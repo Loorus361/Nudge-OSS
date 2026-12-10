@@ -8,7 +8,9 @@ struct RuleEditorView: View {
 
     @State private var rule: ScreenTimeRule
     @State private var selection: FamilyActivitySelection
+    @State private var learningSelection: FamilyActivitySelection
     @State private var showActivityPicker = false
+    @State private var showLearningPicker = false
     @State private var newDomainText = ""
     @State private var startDate: Date
     @State private var endDate: Date
@@ -19,6 +21,7 @@ struct RuleEditorView: View {
     init(rule: ScreenTimeRule, isNew: Bool) {
         self._rule = State(initialValue: rule)
         self._selection = State(initialValue: rule.selection)
+        self._learningSelection = State(initialValue: rule.unlockPolicy.learningSelection)
         self._startDate = State(initialValue: Self.dateFrom(hour: rule.timeWindow.startHour, minute: rule.timeWindow.startMinute))
         self._endDate = State(initialValue: Self.dateFrom(hour: rule.timeWindow.endHour, minute: rule.timeWindow.endMinute))
         self._limitMaxExtensions = State(initialValue: rule.unlockPolicy.maxExtensionsPerDay != nil)
@@ -150,6 +153,27 @@ struct RuleEditorView: View {
                         Toggle("Emoji-Suche + Zeichen (Stufe 2)", isOn: $rule.unlockPolicy.allowEmojiCode)
                         Toggle("NFC-Tag scannen (ab Stufe 3)", isOn: $rule.unlockPolicy.allowNFC)
                         Toggle("QR-Code scannen (ab Stufe 3)", isOn: $rule.unlockPolicy.allowQR)
+                        Toggle("Lernzeit (z. B. Koreanisch-App)", isOn: $rule.unlockPolicy.allowLearningApp)
+
+                        if rule.unlockPolicy.allowLearningApp {
+                            Button {
+                                showLearningPicker = true
+                            } label: {
+                                HStack {
+                                    Label("Lern-App(s) wählen", systemImage: "sparkles")
+                                    Spacer()
+                                    Text(learningSelectionSummary)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+
+                            Picker("Benötigte Lernzeit", selection: $rule.unlockPolicy.learningRequiredMinutes) {
+                                ForEach([5, 10, 15, 20, 30], id: \.self) { min in
+                                    Text("\(min) Min. lernen").tag(min)
+                                }
+                            }
+                        }
 
                         if rule.unlockPolicy.allowNFC && !appState.config.nfcTags.isEmpty {
                             NavigationLink {
@@ -196,6 +220,7 @@ struct RuleEditorView: View {
                 }
             }
             .familyActivityPicker(isPresented: $showActivityPicker, selection: $selection)
+            .familyActivityPicker(isPresented: $showLearningPicker, selection: $learningSelection)
             .onChange(of: limitMaxExtensions) { _, newValue in
                 if newValue && rule.unlockPolicy.maxExtensionsPerDay == nil {
                     rule.unlockPolicy.maxExtensionsPerDay = 3
@@ -212,12 +237,20 @@ struct RuleEditorView: View {
         return temp.targetSummary
     }
 
+    private var learningSelectionSummary: String {
+        let count = learningSelection.applicationTokens.count
+            + learningSelection.categoryTokens.count
+            + learningSelection.webDomainTokens.count
+        return count == 0 ? "Noch nichts gewählt" : "\(count) gewählt"
+    }
+
     private func save() {
         var finalRule = rule
         if finalRule.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             finalRule.name = "Bildschirmzeit-Regel"
         }
         finalRule.selection = selection
+        finalRule.unlockPolicy.learningSelection = learningSelection
 
         let cal = Calendar.current
         let startComps = cal.dateComponents([.hour, .minute], from: startDate)

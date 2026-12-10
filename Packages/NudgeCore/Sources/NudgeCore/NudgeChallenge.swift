@@ -5,6 +5,7 @@ public enum ChallengeKind: String, Codable, Hashable, Sendable {
     case emojiCode
     case nfcTag
     case qrCode
+    case learningApp
     case emergencyCode
 }
 
@@ -44,8 +45,10 @@ public struct GeneratedChallenge: Identifiable, Hashable, Sendable {
 }
 
 public enum NudgeChallengeGenerator {
-    /// Intentionally annoying-to-type symbols on German iOS keyboards (require switching symbol pages / long press).
-    private static let nastySymbols: [Character] = Array("§‰¿≠~\\^€£¥[]{}|•÷×±µ#@%&*?+=<>")
+    /// Intentionally annoying-to-type symbols that ALL exist on the standard German iOS keyboard
+    /// (`#+=` page or verified long-presses: &->§, %->‰, ?->¿, !->¡, =->≠, 0->°).
+    /// Removed `±`, `÷`, `×`, `µ` since they are NOT available on the German iOS keyboard.
+    private static let nastySymbols: [Character] = Array("§‰¿¡≠~\\^€$£¥[]{}|•#%*+=<>@&°")
     private static let trickyLetters: [Character] = Array("QWXZYqwxzy0123456789")
 
     /// Obscure, hard-to-find emojis that force scrolling / searching instead of autopilot tapping.
@@ -83,10 +86,16 @@ public enum NudgeChallengeGenerator {
         let canQR = policy.allowQR && !qrConfig.secretCode.isEmpty
         let canEmoji = policy.allowEmojiCode
         let canCode = policy.allowCode
+        let canLearning = policy.allowLearningApp && policy.hasLearningApps
 
         let chosenKind: ChallengeKind
         if let forcedKind {
             chosenKind = forcedKind
+        } else if !canCode && !canEmoji && !canQR && policy.allowNFC && eligibleTags.isEmpty {
+            // User explicitly selected ONLY NFC, so show NFC card (with clear setup hint) instead of falling back to code!
+            chosenKind = .nfcTag
+        } else if !canCode && !canEmoji && !canNFC && !canQR && canLearning {
+            chosenKind = .learningApp
         } else if step == 1 {
             if canCode {
                 chosenKind = .nastyCode
@@ -96,6 +105,8 @@ public enum NudgeChallengeGenerator {
                 chosenKind = .nfcTag
             } else if canQR {
                 chosenKind = .qrCode
+            } else if canLearning {
+                chosenKind = .learningApp
             } else {
                 chosenKind = .nastyCode
             }
@@ -108,6 +119,8 @@ public enum NudgeChallengeGenerator {
                 chosenKind = .nfcTag
             } else if canQR {
                 chosenKind = .qrCode
+            } else if canLearning {
+                chosenKind = .learningApp
             } else {
                 chosenKind = .nastyCode
             }
@@ -116,7 +129,7 @@ public enum NudgeChallengeGenerator {
             var pool: [ChallengeKind] = []
             if canNFC {
                 pool.append(.nfcTag)
-                pool.append(.nfcTag) // slightly higher weight to encourage getting up
+                pool.append(.nfcTag)
             }
             if canQR {
                 pool.append(.qrCode)
@@ -124,7 +137,7 @@ public enum NudgeChallengeGenerator {
             }
             if canEmoji { pool.append(.emojiCode) }
             if canCode { pool.append(.nastyCode) }
-            chosenKind = pool.randomElement() ?? .nastyCode
+            chosenKind = pool.randomElement() ?? (canLearning ? .learningApp : .nastyCode)
         }
 
         switch chosenKind {
@@ -169,6 +182,14 @@ public enum NudgeChallengeGenerator {
                 title: "Verlängerung #\(step) · QR-Code scannen",
                 subtitle: "Scanne deinen hinterlegten QR-Code (\(qrConfig.label)) mit der Kamera.",
                 expectedQRCode: qrConfig.secretCode,
+                escalationStep: step
+            )
+
+        case .learningApp:
+            return GeneratedChallenge(
+                kind: .learningApp,
+                title: "Lernzeit-Hürde",
+                subtitle: "Nutze deine gewählte Lern-App für \(policy.learningRequiredMinutes) Minuten – danach schaltet sich diese Regel automatisch für +\(policy.extensionMinutes) Min. frei.",
                 escalationStep: step
             )
 

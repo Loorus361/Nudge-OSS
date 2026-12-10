@@ -92,6 +92,9 @@ public struct RuleUnlockPolicy: Codable, Hashable, Sendable {
     public var allowEmojiCode: Bool
     public var allowNFC: Bool
     public var allowQR: Bool
+    public var allowLearningApp: Bool
+    public var learningSelectionData: Data
+    public var learningRequiredMinutes: Int
     /// Empty means any registered NFC tag is accepted; otherwise only matching tag IDs.
     public var allowedNFCTagIDs: [UUID]
     public var maxExtensionsPerDay: Int?
@@ -103,6 +106,9 @@ public struct RuleUnlockPolicy: Codable, Hashable, Sendable {
         allowEmojiCode: Bool = true,
         allowNFC: Bool = true,
         allowQR: Bool = true,
+        allowLearningApp: Bool = false,
+        learningSelection: FamilyActivitySelection = FamilyActivitySelection(),
+        learningRequiredMinutes: Int = 10,
         allowedNFCTagIDs: [UUID] = [],
         maxExtensionsPerDay: Int? = nil
     ) {
@@ -112,8 +118,42 @@ public struct RuleUnlockPolicy: Codable, Hashable, Sendable {
         self.allowEmojiCode = allowEmojiCode
         self.allowNFC = allowNFC
         self.allowQR = allowQR
+        self.allowLearningApp = allowLearningApp
+        self.learningSelectionData = ScreenTimeRule.encodeSelection(learningSelection)
+        self.learningRequiredMinutes = learningRequiredMinutes
         self.allowedNFCTagIDs = allowedNFCTagIDs
         self.maxExtensionsPerDay = maxExtensionsPerDay
+    }
+
+    public var learningSelection: FamilyActivitySelection {
+        get { ScreenTimeRule.decodeSelection(learningSelectionData) }
+        set { learningSelectionData = ScreenTimeRule.encodeSelection(newValue) }
+    }
+
+    public var hasLearningApps: Bool {
+        let sel = learningSelection
+        return !sel.applicationTokens.isEmpty || !sel.categoryTokens.isEmpty || !sel.webDomainTokens.isEmpty
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case allowUnlock, extensionMinutes, allowCode, allowEmojiCode, allowNFC, allowQR
+        case allowLearningApp, learningSelectionData, learningRequiredMinutes
+        case allowedNFCTagIDs, maxExtensionsPerDay
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        allowUnlock = try c.decodeIfPresent(Bool.self, forKey: .allowUnlock) ?? true
+        extensionMinutes = try c.decodeIfPresent(Int.self, forKey: .extensionMinutes) ?? 10
+        allowCode = try c.decodeIfPresent(Bool.self, forKey: .allowCode) ?? true
+        allowEmojiCode = try c.decodeIfPresent(Bool.self, forKey: .allowEmojiCode) ?? true
+        allowNFC = try c.decodeIfPresent(Bool.self, forKey: .allowNFC) ?? true
+        allowQR = try c.decodeIfPresent(Bool.self, forKey: .allowQR) ?? true
+        allowLearningApp = try c.decodeIfPresent(Bool.self, forKey: .allowLearningApp) ?? false
+        learningSelectionData = try c.decodeIfPresent(Data.self, forKey: .learningSelectionData) ?? Data()
+        learningRequiredMinutes = try c.decodeIfPresent(Int.self, forKey: .learningRequiredMinutes) ?? 10
+        allowedNFCTagIDs = try c.decodeIfPresent([UUID].self, forKey: .allowedNFCTagIDs) ?? []
+        maxExtensionsPerDay = try c.decodeIfPresent(Int.self, forKey: .maxExtensionsPerDay)
     }
 }
 

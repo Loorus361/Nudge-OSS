@@ -6,8 +6,6 @@ struct RulesView: View {
     @State private var editingRule: ScreenTimeRule?
     @State private var isCreatingNewRule = false
     @State private var showSharedBudgetEditor = false
-    @State private var editingEarnRule: EarnRule?
-    @State private var isCreatingEarnRule = false
 
     var body: some View {
         NavigationStack {
@@ -132,56 +130,6 @@ struct RulesView: View {
                 } header: {
                     Text("Gemeinsames Tagesbudget")
                 }
-
-                // MARK: Earn Rules (Korean Learning etc.)
-                Section {
-                    ForEach(appState.config.earnRules) { earn in
-                        Button {
-                            if appState.isSettingsLocked {
-                                appState.showSettingsLockSheet = true
-                            } else {
-                                editingEarnRule = earn
-                            }
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(earn.name)
-                                        .font(.headline)
-                                        .foregroundStyle(.primary)
-                                    Text("\(earn.requiredMinutes) Min. nutzen → +\(earn.rewardMinutes) Min. Freischaltung")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: earn.isEnabled ? "sparkles" : "pause.circle")
-                                    .foregroundStyle(earn.isEnabled ? .teal : .secondary)
-                            }
-                        }
-                    }
-                    .onDelete { offsets in
-                        guard !appState.isSettingsLocked else {
-                            appState.showSettingsLockSheet = true
-                            return
-                        }
-                        for index in offsets {
-                            appState.deleteEarnRule(appState.config.earnRules[index])
-                        }
-                    }
-
-                    Button {
-                        if appState.isSettingsLocked {
-                            appState.showSettingsLockSheet = true
-                        } else {
-                            isCreatingEarnRule = true
-                        }
-                    } label: {
-                        Label("Lern-Freischaltung hinzufügen (z. B. Koreanisch)", systemImage: "sparkles")
-                    }
-                } header: {
-                    Text("Zeit verdienen durch gute Apps")
-                } footer: {
-                    Text("Beispiel: 10 Minuten in deiner Koreanisch-App schalten automatisch +15 Minuten YouTube wieder frei.")
-                }
             }
             .navigationTitle("Regeln")
             .sheet(item: $editingRule) { rule in
@@ -192,12 +140,6 @@ struct RulesView: View {
             }
             .sheet(isPresented: $showSharedBudgetEditor) {
                 SharedBudgetEditorView(budget: appState.config.sharedBudget)
-            }
-            .sheet(item: $editingEarnRule) { earn in
-                EarnRuleEditorView(earnRule: earn, isNew: false)
-            }
-            .sheet(isPresented: $isCreatingEarnRule) {
-                EarnRuleEditorView(earnRule: EarnRule(), isNew: true)
             }
         }
     }

@@ -31,10 +31,6 @@ struct TodayView: View {
                     sharedBudgetSection
                 }
 
-                if !appState.config.earnRules.isEmpty {
-                    earnRulesSection
-                }
-
                 if !appState.runtimeState.recentEvents.isEmpty {
                     eventsSection
                 }
@@ -249,6 +245,15 @@ struct TodayView: View {
                 Text("Heute bereits \(extensionsToday)x verlängert")
                     .font(.caption)
                     .foregroundStyle(.orange)
+            }
+
+            if rule.unlockPolicy.allowUnlock && rule.unlockPolicy.allowLearningApp && rule.unlockPolicy.hasLearningApps {
+                Label(
+                    "Lernzeit aktiv: \(rule.unlockPolicy.learningRequiredMinutes) Min. → +\(rule.unlockPolicy.extensionMinutes) Min.",
+                    systemImage: "sparkles"
+                )
+                .font(.caption)
+                .foregroundStyle(.teal)
             }
 
             if shielded && rule.unlockPolicy.allowUnlock {

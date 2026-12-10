@@ -40,7 +40,6 @@ targets:
         NSLocationAlwaysAndWhenInUseUsageDescription: Nudge erkennt im Hintergrund, wann du Zuhause oder auf der Arbeit ankommst oder gehst, damit deine Regeln automatisch greifen.
         NFCReaderUsageDescription: Nudge liest deine NFC-Tags aus, um sie anzulernen und als physische Freischalt-Hürde zu nutzen.
         NSCameraUsageDescription: Nudge nutzt die Kamera ausschließlich, um deinen hinterlegten QR-Code als Freischalt-Hürde zu scannen.
-        com.apple.developer.nfc.readersession.iso7816.select-identifiers: []
     dependencies:
       - package: NudgeCore
       - target: NudgeMonitor

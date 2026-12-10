@@ -36,8 +36,10 @@ final class NFCScannerService: NSObject, @unchecked Sendable {
 
         return try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
+            // Note: Do NOT include .iso18092 (FeliCa) — it requires special FeliCa system codes
+            // and otherwise fails with NFCError Code=2 "Missing required entitlement".
             let newSession = NFCTagReaderSession(
-                pollingOption: [.iso14443, .iso15693, .iso18092],
+                pollingOption: [.iso14443, .iso15693],
                 delegate: self,
                 queue: nil
             )

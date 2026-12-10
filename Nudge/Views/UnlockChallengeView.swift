@@ -18,7 +18,7 @@ struct UnlockChallengeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 22) {
+                VStack(spacing: 20) {
                     headerCard
 
                     switch challenge.kind {
@@ -28,6 +28,21 @@ struct UnlockChallengeView: View {
                         nfcChallengeSection
                     case .qrCode:
                         qrChallengeSection
+                    case .learningApp:
+                        learningAppSection
+                    }
+
+                    if let altMinutes = context.learningAlternativeMinutes, challenge.kind != .learningApp {
+                        HStack(spacing: 10) {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(.teal)
+                            Text("Oder nutze \(altMinutes) Min. deine gewählte Lern-App – dann schaltet sich „\(context.title)“ automatisch frei.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(.teal.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                     }
 
                     if let feedbackMessage {
@@ -38,7 +53,9 @@ struct UnlockChallengeView: View {
                             .padding(.horizontal)
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity)
             }
             .navigationTitle(context.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -63,7 +80,7 @@ struct UnlockChallengeView: View {
     private var headerCard: some View {
         VStack(spacing: 8) {
             Image(systemName: iconName)
-                .font(.system(size: 38))
+                .font(.system(size: 36))
                 .foregroundStyle(context.isEmergencySettingsUnlock ? .orange : Color.accentColor)
 
             Text(challenge.title)
@@ -74,6 +91,7 @@ struct UnlockChallengeView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
 
             if !context.isEmergencySettingsUnlock && !context.isTestMode {
                 Text("Belohnung: +\(context.extensionMinutes) Min. Nutzungszeit")
@@ -86,7 +104,7 @@ struct UnlockChallengeView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(18)
+        .padding(16)
         .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
     }
 
@@ -96,6 +114,7 @@ struct UnlockChallengeView: View {
         case .emojiCode: return "face.smiling"
         case .nfcTag: return "sensor.tag.radiowaves.forward.fill"
         case .qrCode: return "qrcode.viewfinder"
+        case .learningApp: return "sparkles"
         case .emergencyCode: return "exclamationmark.shield.fill"
         }
     }
@@ -111,7 +130,6 @@ struct UnlockChallengeView: View {
         let isComplete = typedText == expected && !expected.isEmpty
 
         return VStack(alignment: .leading, spacing: 14) {
-            // Target code display with live character progress highlighting
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("Abzutippen (\(matchingPrefixCount)/\(expectedChars.count))")
@@ -126,16 +144,17 @@ struct UnlockChallengeView: View {
                 }
 
                 coloredCodeText(expectedChars: expectedChars, typedChars: typedChars)
-                    .font(.system(size: challenge.kind == .emojiCode ? 24 : 21, weight: .semibold, design: .monospaced))
+                    .font(.system(size: challenge.kind == .emojiCode ? 23 : 20, weight: .semibold, design: .monospaced))
                     .lineSpacing(8)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
                     .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
-                    // Explicitly disable text selection so the user can't copy it!
                     .textSelection(.disabled)
             }
 
-            NoPasteTextField(text: $typedText, placeholder: "Hier Zeichen für Zeichen abtippen…")
+            NoPasteTextField(text: $typedText, placeholder: "Hier abtippen…")
+                .frame(maxWidth: .infinity)
                 .frame(height: 46)
 
             Button {
@@ -151,6 +170,7 @@ struct UnlockChallengeView: View {
             .tint(context.isEmergencySettingsUnlock ? .orange : Color.accentColor)
             .disabled(!isComplete)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private func coloredCodeText(expectedChars: [Character], typedChars: [Character]) -> Text {
@@ -177,7 +197,22 @@ struct UnlockChallengeView: View {
 
     private var nfcChallengeSection: some View {
         VStack(spacing: 16) {
-            if !challenge.acceptedNFCTags.isEmpty {
+            if challenge.acceptedNFCTags.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.title2)
+                        .foregroundStyle(.orange)
+                    Text("Noch kein NFC-Tag angelernt")
+                        .font(.headline)
+                    Text("Lerne zuerst im Tab „Hürden & Orte“ mindestens einen NFC-Tag an, damit du diese Regel per NFC freischalten kannst.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(16)
+                .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+            } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Akzeptierte Tags:")
                         .font(.caption.weight(.semibold))
@@ -190,17 +225,17 @@ struct UnlockChallengeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
-            }
 
-            Button {
-                scanNFCToUnlock()
-            } label: {
-                Label("NFC-Tag jetzt scannen", systemImage: "sensor.tag.radiowaves.forward.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                Button {
+                    scanNFCToUnlock()
+                } label: {
+                    Label("NFC-Tag jetzt scannen", systemImage: "sensor.tag.radiowaves.forward.fill")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.borderedProminent)
             }
-            .buttonStyle(.borderedProminent)
         }
     }
 
@@ -252,6 +287,24 @@ struct UnlockChallengeView: View {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             isErrorFeedback = true
             feedbackMessage = "Das ist nicht dein hinterlegter Nudge QR-Code."
+        }
+    }
+
+    // MARK: - Learning App Section
+
+    private var learningAppSection: some View {
+        VStack(spacing: 12) {
+            Text("Wechsle einfach in deine ausgewählte Lern-App. Sobald die Lernzeit erreicht ist, schaltet Nudge „\(context.title)“ im Hintergrund automatisch frei und schickt dir eine kurze Mitteilung.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(14)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+
+            Button("Verstanden") {
+                appState.cancelActiveChallenge()
+            }
+            .buttonStyle(.borderedProminent)
         }
     }
 }
