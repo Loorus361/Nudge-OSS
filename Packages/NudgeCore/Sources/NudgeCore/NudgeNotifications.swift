@@ -36,7 +36,11 @@ public enum NudgeNotifications {
         UNUserNotificationCenter.current().add(request)
     }
 
-    public static func sendEarnReward(title: String, body: String) {
+    public static func sendEarnReward(
+        identifier: String? = nil,
+        title: String,
+        body: String
+    ) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -44,7 +48,7 @@ public enum NudgeNotifications {
         content.interruptionLevel = .timeSensitive
 
         let request = UNNotificationRequest(
-            identifier: "nudge.earn.\(UUID().uuidString)",
+            identifier: identifier ?? "nudge.earn.\(UUID().uuidString)",
             content: content,
             trigger: nil
         )

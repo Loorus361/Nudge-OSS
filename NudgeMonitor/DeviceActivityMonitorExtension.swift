@@ -47,7 +47,8 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
                 state.limitReachedRuleIDs.insert(id)
                 state.appendEvent("Limit erreicht: \(rule.name)", date: now)
             }
-            NudgeEngine.recomputeAndApplyShields(store: store, now: now)
+            // Apply shield AND start fresh learning-app monitor now that the rule is shielded
+            NudgeEngine.syncSchedulesAndShields(store: store, resetLearningMonitors: true, now: now)
             NudgeNotifications.sendWarning(
                 title: "Limit erreicht · \(rule.name)",
                 body: "Deine \(rule.dailyLimitMinutes) Minuten sind um."
@@ -111,6 +112,15 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         if raw.hasPrefix("rule_learn_goal_"),
            let id = UUID(uuidString: String(raw.dropFirst(16))),
            let rule = config.rules.first(where: { $0.id == id }) {
+            // Immediately stop the learning monitor so it can NEVER fire in a loop!
+            DeviceActivityCenter().stopMonitoring([NudgeConstants.ruleLearningActivityName(forRuleID: id)])
+
+            // Idempotency guard: only unlock & notify if the rule is STILL shielded right now
+            let currentState = store.loadRuntimeState(now: now)
+            guard NudgeEngine.isRuleCurrentlyShielded(rule, config: config, state: currentState, now: now) else {
+                return
+            }
+
             let reward = rule.unlockPolicy.extensionMinutes
             let required = rule.unlockPolicy.learningRequiredMinutes
             store.mutateRuntimeState(now: now) { state in
@@ -127,10 +137,8 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
                 now: now
             )
 
-            // Reschedule monitor for next fresh learning round
-            NudgeEngine.syncSchedulesAndShields(store: store, resetLearningMonitors: true, now: now)
-
             NudgeNotifications.sendEarnReward(
+                identifier: "nudge.earn.\(rule.id.uuidString)",
                 title: "Stark! \(required) Min. Lernzeit geschafft",
                 body: "„\(rule.name)“ ist jetzt für +\(reward) Minuten freigeschaltet."
             )

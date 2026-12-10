@@ -149,7 +149,7 @@ public enum NudgeEngine {
                         && rule.unlockPolicy.allowLearningApp
                         && rule.unlockPolicy.hasLearningApps
                         && rule.unlockPolicy.learningRequiredMinutes > 0
-                        && (rule.zoneID == nil || state.activeZoneIDs.contains(rule.zoneID!))
+                        && isRuleCurrentlyShielded(rule, config: config, state: state, now: now)
                 }
                 .map(\.id)
         )
@@ -362,7 +362,7 @@ public enum NudgeEngine {
             }
 
             let activity = NudgeConstants.unlockActivityName(forRuleID: ruleID)
-            center.stopMonitoring([activity])
+            center.stopMonitoring([activity, NudgeConstants.ruleLearningActivityName(forRuleID: ruleID)])
 
             if !sel.applicationTokens.isEmpty || !sel.categoryTokens.isEmpty || !sel.webDomainTokens.isEmpty {
                 let endEvent = DeviceActivityEvent(
