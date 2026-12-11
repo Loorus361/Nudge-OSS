@@ -168,6 +168,9 @@ public struct ScreenTimeRule: Codable, Identifiable, Hashable, Sendable {
     /// nil = everywhere (not restricted to a specific zone)
     public var zoneID: UUID?
     public var timeWindow: TimeWindow
+    public var weeklyPlan: [WeekPeriod]?
+    public var adaptiveHurdles: Bool?
+    public var cooldownMinutes: Int?
     /// 0 = instant block while active; > 0 = daily usage allowance in minutes
     public var dailyLimitMinutes: Int
     /// Minutes before limit to fire a gentle push warning (0 = disabled)
@@ -231,16 +234,8 @@ public struct ScreenTimeRule: Codable, Identifiable, Hashable, Sendable {
     }
 
     public var normalizedCustomDomains: [String] {
-        customDomains
-            .map { raw in
-                var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                if s.hasPrefix("https://") { s.removeFirst(8) }
-                if s.hasPrefix("http://") { s.removeFirst(7) }
-                if s.hasPrefix("www.") { s.removeFirst(4) }
-                if let slash = s.firstIndex(of: "/") { s = String(s[..<slash]) }
-                return s
-            }
-            .filter { !$0.isEmpty && $0.contains(".") }
+        var seen = Set<String>()
+        return customDomains.compactMap(Self.domain(from:)).filter { seen.insert($0).inserted }
     }
 
     public static func encodeSelection(_ selection: FamilyActivitySelection) -> Data {
@@ -360,6 +355,13 @@ public struct QRUnlockConfig: Codable, Hashable, Sendable {
 public struct SettingsLockState: Codable, Hashable, Sendable {
     public var lockedUntil: Date?
     public var emergencyCodeLength: Int
+    /// Kept separate from rules so duplicating one never copies its protection.
+    fileprivate var ruleLocks: [UUID: RuleLock]?
+
+    fileprivate struct RuleLock: Codable, Hashable, Sendable {
+        let until: Date
+        let tagIDs: Set<UUID>
+    }
 
     public init(lockedUntil: Date? = nil, emergencyCodeLength: Int = 55) {
         self.lockedUntil = lockedUntil
@@ -397,6 +399,9 @@ public struct AppConfiguration: Codable, Hashable, Sendable {
     public var nfcTags: [RegisteredNFCTag]
     public var qrConfig: QRUnlockConfig
     public var settingsLock: SettingsLockState
+    /// nil keeps the default for older installations. Zero turns off the daily reward.
+    public var learningResetMinutes: Int?
+    public var learningGoal: Int { learningResetMinutes ?? 15 }
 
     public init(
         zones: [LocationZone] = [],
@@ -414,6 +419,81 @@ public struct AppConfiguration: Codable, Hashable, Sendable {
         self.nfcTags = nfcTags
         self.qrConfig = qrConfig
         self.settingsLock = settingsLock
+    }
+}
+
+// MARK: - Protection against editing (independent of usage limits)
+
+public enum ProtectionScope: Hashable, Identifiable, Sendable {
+    case all
+    case rule(UUID)
+
+    public var id: Self { self }
+}
+
+extension SettingsLockState {
+    public func deadline(for scope: ProtectionScope, at now: Date = Date()) -> Date? {
+        let until: Date?
+        switch scope {
+        case .all: until = lockedUntil
+        case .rule(let id): until = ruleLocks?[id]?.until
+        }
+        guard let until, until > now else { return nil }
+        return until
+    }
+}
+
+extension AppConfiguration {
+    public mutating func setProtection(_ scope: ProtectionScope, until date: Date?) {
+        switch scope {
+        case .all:
+            settingsLock.lockedUntil = date
+        case .rule(let id):
+            var locks = settingsLock.ruleLocks ?? [:]
+            if let date, let rule = rules.first(where: { $0.id == id }) {
+                let allowed = rule.unlockPolicy.allowedNFCTagIDs
+                let tags = nfcTags.filter { allowed.isEmpty || allowed.contains($0.id) }
+                locks[id] = .init(until: date, tagIDs: Set(tags.map(\.id)))
+            } else {
+                locks[id] = nil
+            }
+            settingsLock.ruleLocks = locks.isEmpty ? nil : locks
+        }
+    }
+
+    /// A tag added for an experiment cannot unlock an already protected rule.
+    public func tags(for rule: ScreenTimeRule, at now: Date = Date()) -> [RegisteredNFCTag] {
+        guard let lock = settingsLock.ruleLocks?[rule.id], lock.until > now else { return nfcTags }
+        return nfcTags.filter { lock.tagIDs.contains($0.id) }
+    }
+
+    public func protection(for id: UUID, at now: Date = Date()) -> ProtectionScope? {
+        if settingsLock.isLocked(at: now) { return .all }
+        return settingsLock.deadline(for: .rule(id), at: now) == nil ? nil : .rule(id)
+    }
+
+    public func protectedRules(at now: Date = Date()) -> [ScreenTimeRule] {
+        rules.filter { settingsLock.deadline(for: .rule($0.id), at: now) != nil }
+    }
+
+    /// Check the original configuration so deletion and indirect edits are covered too.
+    public func blockingProtection(for proposed: AppConfiguration, at now: Date = Date()) -> ProtectionScope? {
+        if settingsLock.isLocked(at: now) || settingsLock != proposed.settingsLock { return .all }
+        for rule in protectedRules(at: now) {
+            let scope = ProtectionScope.rule(rule.id)
+            guard proposed.rules.first(where: { $0.id == rule.id }) == rule else { return scope }
+            if let zone = rule.zoneID,
+               zones.first(where: { $0.id == zone }) != proposed.zones.first(where: { $0.id == zone }) {
+                return scope
+            }
+            let policy = rule.unlockPolicy
+            guard policy.allowUnlock else { continue }
+            if policy.allowQR && qrConfig != proposed.qrConfig { return scope }
+            if policy.allowNFC && nfcTags != proposed.nfcTags {
+                if tags(for: rule, at: now) != proposed.tags(for: rule, at: now) { return scope }
+            }
+        }
+        return nil
     }
 }
 
@@ -466,6 +546,19 @@ public struct DailyRuntimeState: Codable, Hashable, Sendable {
     public var pendingUnlockTarget: UnlockTarget?
     /// Last few status messages for transparency
     public var recentEvents: [String]
+    /// Aggregates only. Existing installations have no history yet.
+    public var previousDays: [DaySummary]?
+    public var learnedMinutes: Int?
+    public var learningProgress: [UUID: Int]?
+    public var learningReset: LearningReset?
+    public var learningTrackingFailed: Bool?
+    public var warnedRuleIDs: Set<UUID>?
+    public var sharedBudgetWarned: Bool?
+    public var usageByRule: [UUID: UsageMeter]?
+    public var bonusUsage: [UUID: UsageMeter]?
+    public var sharedUsage: UsageMeter?
+    public var repeatsByRule: [UUID: RepeatHistory]?
+    public var failedSchedules: Set<UUID>?
 
     public init(
         dayKey: String = DailyRuntimeState.todayKey(),
@@ -519,7 +612,18 @@ public struct DailyRuntimeState: Codable, Hashable, Sendable {
         let currentKey = Self.todayKey(for: now)
         guard dayKey != currentKey else { return false }
         let keptZones = activeZoneIDs
+        let cutoff = Self.todayKey(for: Calendar.current.date(byAdding: .day, value: -6, to: now) ?? now)
+        let history = ((previousDays ?? []) + [DaySummary(self)]).filter {
+            $0.dayKey >= cutoff && $0.dayKey < currentKey
+        }
+        // Preserve the tail of an overnight interval. Its dated key prevents reuse next evening.
+        let yesterday = Self.todayKey(for: Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now)
+        let overnight = usageByRule?.filter { $0.value.key.hasSuffix(yesterday) }
+        let failures = failedSchedules
         self = DailyRuntimeState(dayKey: currentKey, activeZoneIDs: keptZones)
+        usageByRule = overnight
+        failedSchedules = failures
+        previousDays = history
         appendEvent("Neuer Tag – Limits zurückgesetzt", date: now)
         return true
     }

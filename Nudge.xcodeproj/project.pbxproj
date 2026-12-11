@@ -11,20 +11,27 @@
 		09FC60A6C1ECA91C869E2959 /* NudgeMonitor.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 6C31B5294EF367BB50712DE9 /* NudgeMonitor.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		0DA84427E397FD24ECA23840 /* FamilyControls.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 67DB839BA7CD8AC0A7F670A0 /* FamilyControls.framework */; };
 		135B23DC0EAC90D499DA7294 /* NoPasteTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 021549343A69B5DC09F54C0C /* NoPasteTextField.swift */; };
+		1E01F5C90A36C8542ECF88AF /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 752522D12599C3A7EB400FDD /* HistoryView.swift */; };
 		20BAAA8B2AF3B2E8C2D42ADE /* ManagedSettings.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 29C8016108CE94FAA835CC2C /* ManagedSettings.framework */; };
+		22DFE2816D9C4C320F743C34 /* TimeIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1191DC666ECFE260D3BD1B /* TimeIntents.swift */; };
 		28FAC373A747F766E61DF803 /* ShieldActionExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82FC0A1FC55192A919694A89 /* ShieldActionExtension.swift */; };
 		29038CE76D6B8FAEC8BAB63D /* ManagedSettings.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 29C8016108CE94FAA835CC2C /* ManagedSettings.framework */; };
 		2BB3F511BAC35372698F984F /* LocationZoneManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00C4C30B26A44A70F1F745D7 /* LocationZoneManager.swift */; };
 		2EE6CE3973CFC64D060B2152 /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9596A42CA57DEC213B11A8E /* TodayView.swift */; };
+		34AEE2B0DE21A9780A5D5ADD /* PermissionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD02B55A2FC545660A3F50E8 /* PermissionsView.swift */; };
 		3F34C12D78DA8F15C97D441F /* ShieldConfigurationExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06EB5D54D3D2E70913A47F9A /* ShieldConfigurationExtension.swift */; };
 		618C0E17EC17DBF0FDF13D57 /* NudgeShieldAction.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8CFFB9F1001D118BF969CA3F /* NudgeShieldAction.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		62DE100CE2B8A07A3931C61B /* NudgeLiveWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 777CE4C69321DFCB81D26FB9 /* NudgeLiveWidget.swift */; };
 		64202B245D759D0C3DCF8A08 /* NudgeShieldConfig.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C1B3A9770BD4E377433D74CE /* NudgeShieldConfig.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		6657BE06DEB6656F8CE101BB /* NudgeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 13A58837D3C9E5F28B704AC4 /* NudgeCore */; };
 		6CBBB5E4E9E37C072DD7ADAD /* NudgeCore in Frameworks */ = {isa = PBXBuildFile; productRef = DA52CEC467D0D6835F69356F /* NudgeCore */; };
 		6EC4BEEA1A4A3E5003360DEC /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DBB036BAB62057DE45BBEC7F /* Assets.xcassets */; };
 		78A9144B4C66644F3AEA1B54 /* SettingsLockSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 603F3AC0D816AFFA0C7CB47A /* SettingsLockSheet.swift */; };
+		8013E874AAE42A2FEF60102E /* NudgeLiveWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B351FFD62F4A49DA5B7A53F7 /* NudgeLiveWidget.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		893ABF675488561DE40D17D0 /* NFCScannerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B26D0566EA4CDB5CB150A69 /* NFCScannerService.swift */; };
 		8BA49FC9072C55E9670DDE9F /* RulesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 611641E06626C4E2EF3100E7 /* RulesView.swift */; };
 		99724144C317B3BCCF9E5525 /* FamilyControls.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 67DB839BA7CD8AC0A7F670A0 /* FamilyControls.framework */; };
+		9B823B677D3EAFA5F9139701 /* NudgeStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4E760B22CE608B45D230A97 /* NudgeStyle.swift */; };
 		A765B4C8DBA1AE78CFDD71FA /* ManagedSettings.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 29C8016108CE94FAA835CC2C /* ManagedSettings.framework */; };
 		A9D00236D81F018974DA28AA /* RuleEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 419E9491E231CD7A424AEB26 /* RuleEditorView.swift */; };
 		B1146D3AE263575B2D02B91F /* EarnRuleEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 717521B53562B53396B2E329 /* EarnRuleEditorView.swift */; };
@@ -66,6 +73,13 @@
 			remoteGlobalIDString = D12616599812656BCFF32261;
 			remoteInfo = NudgeMonitor;
 		};
+		97C361C1AB5B0928C7D721A7 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C28573022B4A67500B2C4905 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F5A19EFED50131F492179B9B;
+			remoteInfo = NudgeLiveWidget;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -75,6 +89,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
+				8013E874AAE42A2FEF60102E /* NudgeLiveWidget.appex in Embed Foundation Extensions */,
 				09FC60A6C1ECA91C869E2959 /* NudgeMonitor.appex in Embed Foundation Extensions */,
 				64202B245D759D0C3DCF8A08 /* NudgeShieldConfig.appex in Embed Foundation Extensions */,
 				618C0E17EC17DBF0FDF13D57 /* NudgeShieldAction.appex in Embed Foundation Extensions */,
@@ -88,6 +103,7 @@
 		00C4C30B26A44A70F1F745D7 /* LocationZoneManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationZoneManager.swift; sourceTree = "<group>"; };
 		021549343A69B5DC09F54C0C /* NoPasteTextField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoPasteTextField.swift; sourceTree = "<group>"; };
 		06EB5D54D3D2E70913A47F9A /* ShieldConfigurationExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldConfigurationExtension.swift; sourceTree = "<group>"; };
+		12CAA1F66BA777C48EA07238 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1F3A07FAEDE1ED7D9B0212F4 /* NudgeCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = NudgeCore; path = Packages/NudgeCore; sourceTree = SOURCE_ROOT; };
 		204210CCFF75D149E024D904 /* NudgeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NudgeApp.swift; sourceTree = "<group>"; };
 		22F3A6C53491898933D157F0 /* ManagedSettingsUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ManagedSettingsUI.framework; path = System/Library/Frameworks/ManagedSettingsUI.framework; sourceTree = SDKROOT; };
@@ -105,7 +121,10 @@
 		6B26D0566EA4CDB5CB150A69 /* NFCScannerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NFCScannerService.swift; sourceTree = "<group>"; };
 		6C31B5294EF367BB50712DE9 /* NudgeMonitor.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = NudgeMonitor.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		717521B53562B53396B2E329 /* EarnRuleEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarnRuleEditorView.swift; sourceTree = "<group>"; };
+		752522D12599C3A7EB400FDD /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
+		777CE4C69321DFCB81D26FB9 /* NudgeLiveWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NudgeLiveWidget.swift; sourceTree = "<group>"; };
 		79C6AC73C639D87E67610665 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		7A1191DC666ECFE260D3BD1B /* TimeIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeIntents.swift; sourceTree = "<group>"; };
 		82FC0A1FC55192A919694A89 /* ShieldActionExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldActionExtension.swift; sourceTree = "<group>"; };
 		8CFFB9F1001D118BF969CA3F /* NudgeShieldAction.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = NudgeShieldAction.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		8D83A01E72217EAAC8538278 /* SharedBudgetEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedBudgetEditorView.swift; sourceTree = "<group>"; };
@@ -113,6 +132,9 @@
 		8FF8C020EC1E0B2C89A559F3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		947604D5A64D51121C532530 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		97B8720166023B784148E5E6 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		A4E760B22CE608B45D230A97 /* NudgeStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NudgeStyle.swift; sourceTree = "<group>"; };
+		B351FFD62F4A49DA5B7A53F7 /* NudgeLiveWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = NudgeLiveWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		BD02B55A2FC545660A3F50E8 /* PermissionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionsView.swift; sourceTree = "<group>"; };
 		C1B3A9770BD4E377433D74CE /* NudgeShieldConfig.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = NudgeShieldConfig.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D9596A42CA57DEC213B11A8E /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
 		DBB036BAB62057DE45BBEC7F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -143,6 +165,14 @@
 				20BAAA8B2AF3B2E8C2D42ADE /* ManagedSettings.framework in Frameworks */,
 				BCF612AF513C1D80A39E89A6 /* ManagedSettingsUI.framework in Frameworks */,
 				CDA642E55FE77666EAC446AD /* FamilyControls.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8BAE37734B1CCB66718D6D64 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6657BE06DEB6656F8CE101BB /* NudgeCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -183,6 +213,7 @@
 			children = (
 				97B8720166023B784148E5E6 /* AppState.swift */,
 				204210CCFF75D149E024D904 /* NudgeApp.swift */,
+				7A1191DC666ECFE260D3BD1B /* TimeIntents.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -191,6 +222,7 @@
 			isa = PBXGroup;
 			children = (
 				50361DA1FBA39934BD3333ED /* Nudge.app */,
+				B351FFD62F4A49DA5B7A53F7 /* NudgeLiveWidget.appex */,
 				6C31B5294EF367BB50712DE9 /* NudgeMonitor.appex */,
 				8CFFB9F1001D118BF969CA3F /* NudgeShieldAction.appex */,
 				C1B3A9770BD4E377433D74CE /* NudgeShieldConfig.appex */,
@@ -206,6 +238,15 @@
 				06EB5D54D3D2E70913A47F9A /* ShieldConfigurationExtension.swift */,
 			);
 			path = NudgeShieldConfig;
+			sourceTree = "<group>";
+		};
+		688982B143BC36B148D4BF4E /* NudgeLiveWidget */ = {
+			isa = PBXGroup;
+			children = (
+				12CAA1F66BA777C48EA07238 /* Info.plist */,
+				777CE4C69321DFCB81D26FB9 /* NudgeLiveWidget.swift */,
+			);
+			path = NudgeLiveWidget;
 			sourceTree = "<group>";
 		};
 		697C3308653C3A6DC61EB0F2 /* Frameworks */ = {
@@ -233,6 +274,7 @@
 			isa = PBXGroup;
 			children = (
 				93311BADC21EB8AE8879A582 /* Nudge */,
+				688982B143BC36B148D4BF4E /* NudgeLiveWidget */,
 				EDFFCB6C3B7A484D1C8F4338 /* NudgeMonitor */,
 				6C74F1D2F42C41FF2E972E31 /* NudgeShieldAction */,
 				66EE970EC66B898F67A4FD2A /* NudgeShieldConfig */,
@@ -268,7 +310,10 @@
 			children = (
 				E9F5164729DAC1CE2ADDB80D /* ChallengesAndZonesView.swift */,
 				717521B53562B53396B2E329 /* EarnRuleEditorView.swift */,
+				752522D12599C3A7EB400FDD /* HistoryView.swift */,
 				021549343A69B5DC09F54C0C /* NoPasteTextField.swift */,
+				A4E760B22CE608B45D230A97 /* NudgeStyle.swift */,
+				BD02B55A2FC545660A3F50E8 /* PermissionsView.swift */,
 				4E0B063E43E923E33284B2F7 /* RootTabView.swift */,
 				419E9491E231CD7A424AEB26 /* RuleEditorView.swift */,
 				611641E06626C4E2EF3100E7 /* RulesView.swift */,
@@ -363,6 +408,7 @@
 			buildRules = (
 			);
 			dependencies = (
+				2E8185FB21C0FEB7A642038B /* PBXTargetDependency */,
 				C47BF50779C75CE713969AB1 /* PBXTargetDependency */,
 				4F5BDB02E53B5F080051CB20 /* PBXTargetDependency */,
 				0AC9878AB48F7CBF774464BE /* PBXTargetDependency */,
@@ -374,6 +420,25 @@
 			productName = Nudge;
 			productReference = 50361DA1FBA39934BD3333ED /* Nudge.app */;
 			productType = "com.apple.product-type.application";
+		};
+		F5A19EFED50131F492179B9B /* NudgeLiveWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 18AAF9DBB8E45CEE5B12EB1A /* Build configuration list for PBXNativeTarget "NudgeLiveWidget" */;
+			buildPhases = (
+				787CEB4AB62FCBDC9284C753 /* Sources */,
+				8BAE37734B1CCB66718D6D64 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = NudgeLiveWidget;
+			packageProductDependencies = (
+				13A58837D3C9E5F28B704AC4 /* NudgeCore */,
+			);
+			productName = NudgeLiveWidget;
+			productReference = B351FFD62F4A49DA5B7A53F7 /* NudgeLiveWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -400,6 +465,10 @@
 
 						ProvisioningStyle = Automatic;
 					};
+					F5A19EFED50131F492179B9B = {
+
+						ProvisioningStyle = Automatic;
+					};
 				};
 			};
 			buildConfigurationList = 5F9CF0F45818684D961EEB9A /* Build configuration list for PBXProject "Nudge" */;
@@ -420,6 +489,7 @@
 			projectRoot = "";
 			targets = (
 				E9E92F0A21CDCFEAB5D38D71 /* Nudge */,
+				F5A19EFED50131F492179B9B /* NudgeLiveWidget */,
 				D12616599812656BCFF32261 /* NudgeMonitor */,
 				A92005E463C19DDF5A4AD6EC /* NudgeShieldAction */,
 				6C573F80F543B93CD018C8DF /* NudgeShieldConfig */,
@@ -454,16 +524,20 @@
 				C570D1F98D0AC5523FBD026B /* AppState.swift in Sources */,
 				D8BA85C3CB98CD9BE1226D6B /* ChallengesAndZonesView.swift in Sources */,
 				B1146D3AE263575B2D02B91F /* EarnRuleEditorView.swift in Sources */,
+				1E01F5C90A36C8542ECF88AF /* HistoryView.swift in Sources */,
 				2BB3F511BAC35372698F984F /* LocationZoneManager.swift in Sources */,
 				893ABF675488561DE40D17D0 /* NFCScannerService.swift in Sources */,
 				135B23DC0EAC90D499DA7294 /* NoPasteTextField.swift in Sources */,
 				EC0EC31B4CF4C03F44FD7305 /* NudgeApp.swift in Sources */,
+				9B823B677D3EAFA5F9139701 /* NudgeStyle.swift in Sources */,
+				34AEE2B0DE21A9780A5D5ADD /* PermissionsView.swift in Sources */,
 				D558FC4AD158B840FBD6B116 /* QRCodeHelper.swift in Sources */,
 				C4F4933191A3BE09DCF55112 /* RootTabView.swift in Sources */,
 				A9D00236D81F018974DA28AA /* RuleEditorView.swift in Sources */,
 				8BA49FC9072C55E9670DDE9F /* RulesView.swift in Sources */,
 				78A9144B4C66644F3AEA1B54 /* SettingsLockSheet.swift in Sources */,
 				B60EA877DF506D03C2C8F013 /* SharedBudgetEditorView.swift in Sources */,
+				22DFE2816D9C4C320F743C34 /* TimeIntents.swift in Sources */,
 				2EE6CE3973CFC64D060B2152 /* TodayView.swift in Sources */,
 				BC7F4631BAB1A3244072AAC3 /* UnlockChallengeView.swift in Sources */,
 				E20E156438D60FB12086FFB4 /* ZoneEditorView.swift in Sources */,
@@ -475,6 +549,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				28FAC373A747F766E61DF803 /* ShieldActionExtension.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		787CEB4AB62FCBDC9284C753 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				62DE100CE2B8A07A3931C61B /* NudgeLiveWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -493,6 +575,11 @@
 			isa = PBXTargetDependency;
 			target = A92005E463C19DDF5A4AD6EC /* NudgeShieldAction */;
 			targetProxy = 3A109F04F6641C1CC34A5979 /* PBXContainerItemProxy */;
+		};
+		2E8185FB21C0FEB7A642038B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F5A19EFED50131F492179B9B /* NudgeLiveWidget */;
+			targetProxy = 97C361C1AB5B0928C7D721A7 /* PBXContainerItemProxy */;
 		};
 		4F5BDB02E53B5F080051CB20 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -526,6 +613,24 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
+		};
+		157841069FDD5DCE7F69CE6B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				INFOPLIST_FILE = NudgeLiveWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.example.Nudge.LiveWidget;
+				PRODUCT_NAME = NudgeLiveWidget;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
 		};
 		19C4E00F58A40EC76042F1B4 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -604,6 +709,24 @@
 				PRODUCT_BUNDLE_IDENTIFIER = org.example.Nudge.Monitor;
 				PRODUCT_MODULE_NAME = NudgeMonitor;
 				PRODUCT_NAME = NudgeMonitor;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		67A8601DEA7A064555B81A37 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				INFOPLIST_FILE = NudgeLiveWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.example.Nudge.LiveWidget;
+				PRODUCT_NAME = NudgeLiveWidget;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -805,6 +928,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		18AAF9DBB8E45CEE5B12EB1A /* Build configuration list for PBXNativeTarget "NudgeLiveWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				157841069FDD5DCE7F69CE6B /* Debug */,
+				67A8601DEA7A064555B81A37 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		1E6B75B96FCBAD0CD6D8775F /* Build configuration list for PBXNativeTarget "Nudge" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -860,6 +992,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		13A58837D3C9E5F28B704AC4 /* NudgeCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = NudgeCore;
+		};
 		8268D2EFCA938F01DD7517B3 /* NudgeCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = NudgeCore;

@@ -10,6 +10,7 @@ final class LocationZoneManager: NSObject {
 
     var authorizationStatus: CLAuthorizationStatus
     var lastLocation: CLLocation?
+    var locationError: String?
     var activeZoneIDs: Set<UUID> = []
     var onZonesChanged: ((Set<UUID>) -> Void)?
 
@@ -40,6 +41,11 @@ final class LocationZoneManager: NSObject {
     }
 
     func requestOneTimeLocation() {
+        locationError = nil
+        if authorizationStatus == .denied || authorizationStatus == .restricted {
+            locationError = "Standort nicht verfügbar. Tippe auf die Karte oder prüfe die Freigabe."
+            return
+        }
         guard isAtLeastWhenInUse else {
             requestWhenInUseThenAlways()
             return
@@ -131,6 +137,9 @@ extension LocationZoneManager: CLLocationManagerDelegate {
         let status = manager.authorizationStatus
         Task { @MainActor in
             self.authorizationStatus = status
+            if status == .denied || status == .restricted {
+                self.locationError = "Standort nicht verfügbar. Tippe auf die Karte oder prüfe die Freigabe."
+            }
             if status == .authorizedWhenInUse {
                 self.manager.requestAlwaysAuthorization()
             }
@@ -143,13 +152,14 @@ extension LocationZoneManager: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let latest = locations.last else { return }
         Task { @MainActor in
+            self.locationError = nil
             self.lastLocation = latest
             self.recomputeActiveZonesFromLocation(latest)
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        // Non-fatal; geofencing callbacks continue independently
+        Task { @MainActor in self.locationError = "Standort nicht gefunden. Tippe auf die Karte." }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {

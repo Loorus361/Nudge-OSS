@@ -69,23 +69,30 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
             if !match.policy.allowUnlock {
                 subtitleLines.append("Freischaltung ist für diese Regel deaktiviert.")
             } else if let maxExt = match.policy.maxExtensionsPerDay, match.extensionsToday >= maxExt {
-                subtitleLines.append("Maximale Verlängerungen (\(maxExt)) für heute erreicht.")
+                subtitleLines.append("Alle \(maxExt) Hürden für heute genutzt.")
             }
         } else {
             subtitleLines.append("Diese App ist aktuell über Nudge pausiert.")
         }
 
-        if let match, match.policy.allowUnlock, match.policy.allowLearningApp, match.policy.hasLearningApps {
-            subtitleLines.append("Oder: \(match.policy.learningRequiredMinutes) Min. Lern-App nutzen → +\(match.policy.extensionMinutes) Min.")
+        let state = store.loadRuntimeState()
+        let config = store.loadConfiguration()
+        var bonusReady = false
+        if let match, case .rule(let id) = match.target,
+           let rule = config.rules.first(where: { $0.id == id }), rule.tracksLearning, rule.permitsUnlock() {
+            let progress = state.learningProgress?[id] ?? 0
+            subtitleLines.append("Seit der Sperre · \(progress) von \(match.policy.learningRequiredMinutes) Min. gelernt")
+            bonusReady = state.canRedeemLearningCredit(for: rule, in: config)
+            if bonusReady {
+                subtitleLines.append("Lernbonus in Nudge einlösen · +\(rule.learningReward) Min.")
+            }
         }
 
-        let canUnlock: Bool = {
-            guard let match, match.policy.allowUnlock else { return false }
-            if let maxExt = match.policy.maxExtensionsPerDay, match.extensionsToday >= maxExt {
-                return false
-            }
-            return true
-        }()
+        if let match, case .rule(let id) = match.target, let rule = config.rules.first(where: { $0.id == id }),
+           let wait = rule.offer(in: state).waitUntil, rule.permitsUnlock() {
+            subtitleLines.append("Nächste Hürde ab \(wait.formatted(date: .omitted, time: .shortened)) Uhr.")
+        }
+        let canUnlock = match.map { NudgeEngine.canStartChallenge(for: $0.target, config: config, state: state) } ?? false
 
         let petrolColor = UIColor { traits in
             traits.userInterfaceStyle == .dark
@@ -100,7 +107,7 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
 
         let secondaryButton: ShieldConfiguration.Label? = canUnlock
             ? ShieldConfiguration.Label(
-                text: "+\(match?.policy.extensionMinutes ?? 10) Min. · Hürde",
+                text: bonusReady ? "Lernbonus in Nudge" : "+\(match?.policy.extensionMinutes ?? 10) Min. · Hürde",
                 color: amberColor
             )
             : nil

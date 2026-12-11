@@ -1,9 +1,11 @@
-# Nudge – Ideen & spätere Ausbaustufen
+# Nudge – Ideen und Entscheidungen
 
-- **Lernzeit-Budget-Topf („Credits“):**
-  - Vormittags schon gelernte Zeit (z. B. Koreanisch-App) füllt automatisch einen Budget-Topf bzw. schaltet einmalig pauschal X Minuten frei, bevor die Lern-App danach weiter als reguläre Freischalt-Hürde dient.
-  - Späterer Ausbau: Wer am Vortag gelernt hat *und* in seinen App-Limits geblieben ist, nimmt verdiente Credits mit in den nächsten Tag (z. B. Samstag → Sonntag).
-- **Deinstallationsschutz (optional verworfen für v1):**
-  - Über `ManagedSettings.application.denyAppRemoval = true` technisch möglich, sperrt aber iOS-weit das Löschen *aller* Apps – aktuell bewusst nicht eingebaut.
-- **Dokumentation in Notion:**
-  - Sobald der Notion-MCP-Server eingerichtet ist, Projektstand, Entscheidungen und Ideen auch in Notion pflegen.
+Stand 12. Dezember 2026 · [Anleitung und offene Gerätetests](README.md) ## Zurückgestellt
+
+- **Lernzeit-Sparschwein** – ungenutzten Bonus auf den Folgetag übertragen, wenn am Vortag gelernt und die Limits eingehalten wurden. Aktuell verfällt der einmalige Tagesbonus um Mitternacht.
+- **Automatisch strengere Abendhürden** – vorerst keine pauschale Verschärfung. Im Wochenplan lassen sich einzelne Zeiträume bereits strikt sperren.
+
+## Bewusst weggelassen
+
+- **Home-Bildschirm-Widget** – die Restzeit lässt sich bei Bedarf über die Dynamic Island und den Sperrbildschirm anzeigen.
+- **Deinstallationsschutz** – die dafür erwogene Einstellung würde das Löschen aller Apps auf dem iPhone einschränken.

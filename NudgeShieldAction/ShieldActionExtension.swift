@@ -48,11 +48,9 @@ final class ShieldActionExtension: ShieldActionDelegate {
                 store: store
             )
 
-            guard let match, match.policy.allowUnlock else {
-                completionHandler(.close)
-                return
-            }
-            if let maxExt = match.policy.maxExtensionsPerDay, match.extensionsToday >= maxExt {
+            guard let match, NudgeEngine.canStartChallenge(
+                for: match.target, config: store.loadConfiguration(), state: store.loadRuntimeState()
+            ) else {
                 completionHandler(.close)
                 return
             }

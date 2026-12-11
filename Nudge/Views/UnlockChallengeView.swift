@@ -19,6 +19,10 @@ struct UnlockChallengeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
+                    if case .rule(let id) = context.target,
+                       let rule = appState.config.rules.first(where: { $0.id == id }), rule.tracksLearning {
+                        LearningRewardButton(rule: rule)
+                    }
                     headerCard
 
                     switch challenge.kind {
@@ -32,17 +36,9 @@ struct UnlockChallengeView: View {
                         learningAppSection
                     }
 
-                    if let altMinutes = context.learningAlternativeMinutes, challenge.kind != .learningApp {
-                        HStack(spacing: 10) {
-                            Image(systemName: "sparkles")
-                                .foregroundStyle(.teal)
-                            Text("Oder nutze \(altMinutes) Min. deine gewählte Lern-App – dann schaltet sich „\(context.title)“ automatisch frei.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(.teal.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                    if case .rule(let id) = context.target,
+                       let rule = appState.config.rules.first(where: { $0.id == id }), rule.tracksLearning {
+                        LearningHurdleProgress(rule: rule).paperCard()
                     }
 
                     if let feedbackMessage {
@@ -57,6 +53,7 @@ struct UnlockChallengeView: View {
                 .padding(.vertical, 16)
                 .frame(maxWidth: .infinity)
             }
+            .background(Color.canvas)
             .navigationTitle(context.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -104,8 +101,7 @@ struct UnlockChallengeView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(16)
-        .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+        .paperCard()
     }
 
     private var iconName: String {
@@ -137,12 +133,14 @@ struct UnlockChallengeView: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     if hasMistake {
-                        Text("Tippfehler!")
+                        Text("Prüfe Zeichen \(matchingPrefixCount + 1)")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(.red)
                     }
                 }
 
+                ProgressView(value: Double(matchingPrefixCount), total: Double(max(1, expectedChars.count)))
+                    .tint(hasMistake ? .red : Color.accentColor)
                 coloredCodeText(expectedChars: expectedChars, typedChars: typedChars)
                     .font(.system(size: challenge.kind == .emojiCode ? 23 : 20, weight: .semibold, design: .monospaced))
                     .lineSpacing(8)
@@ -157,11 +155,16 @@ struct UnlockChallengeView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 46)
 
+            if hasMistake {
+                Button("Ab dem Fehler löschen") { typedText = String(typedText.prefix(matchingPrefixCount)) }
+                    .font(.subheadline.bold())
+            }
+
             Button {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 appState.completeActiveChallenge()
             } label: {
-                Text(context.isEmergencySettingsUnlock ? "Einstellungen jetzt entsperren" : "Freischalten")
+                Text(context.isTestMode ? "Test abschließen" : context.isEmergencySettingsUnlock ? context.title : "Freischalten")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
@@ -204,7 +207,7 @@ struct UnlockChallengeView: View {
                         .foregroundStyle(.orange)
                     Text("Noch kein NFC-Tag angelernt")
                         .font(.headline)
-                    Text("Lerne zuerst im Tab „Hürden & Orte“ mindestens einen NFC-Tag an, damit du diese Regel per NFC freischalten kannst.")
+                    Text("Lerne zuerst im Tab „Einrichtung“ mindestens einen NFC-Tag an, damit du diese Regel per NFC freischalten kannst.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -246,7 +249,7 @@ struct UnlockChallengeView: View {
                     prompt: "Halte deinen angelernten NFC-Tag ans iPhone."
                 )
                 let acceptedIDs = Set(challenge.acceptedNFCTags.map(\.tagIdentifier))
-                if acceptedIDs.isEmpty || acceptedIDs.contains(scannedID) {
+                if acceptedIDs.contains(scannedID) && appState.activeChallenge?.id == context.id {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     appState.completeActiveChallenge()
                 } else {
@@ -280,7 +283,7 @@ struct UnlockChallengeView: View {
     }
 
     private func validateQRCode(_ scanned: String) {
-        if let expected = challenge.expectedQRCode, scanned == expected {
+        if let expected = challenge.expectedQRCode, scanned == expected, appState.activeChallenge?.id == context.id {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             appState.completeActiveChallenge()
         } else {

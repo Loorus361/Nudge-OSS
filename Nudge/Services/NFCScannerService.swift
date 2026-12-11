@@ -20,7 +20,8 @@ enum NFCScanError: LocalizedError, Sendable {
 
 /// Reads any NFC tag (NTAG, MiFare, ISO15693, FeliCa, ISO7816) by its permanent hardware UID,
 /// so even blank/empty stickers work immediately without formatting.
-final class NFCScannerService: NSObject, @unchecked Sendable {
+@MainActor
+final class NFCScannerService: NSObject {
     private var session: NFCTagReaderSession?
     private var continuation: CheckedContinuation<String, Error>?
 
@@ -28,12 +29,12 @@ final class NFCScannerService: NSObject, @unchecked Sendable {
         NFCTagReaderSession.readingAvailable
     }
 
-    @MainActor
     func scanTag(prompt: String = "Halte deinen NFC-Tag an die Oberkante deines iPhones.") async throws -> String {
         guard NFCTagReaderSession.readingAvailable else {
             throw NFCScanError.notSupported
         }
 
+        guard session == nil else { throw NFCScanError.readFailed("Ein Scan läuft bereits.") }
         return try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
             // Note: Do NOT include .iso18092 (FeliCa) — it requires special FeliCa system codes
@@ -41,11 +42,15 @@ final class NFCScannerService: NSObject, @unchecked Sendable {
             let newSession = NFCTagReaderSession(
                 pollingOption: [.iso14443, .iso15693],
                 delegate: self,
-                queue: nil
+                queue: .main
             )
-            newSession?.alertMessage = prompt
+            guard let newSession else {
+                finish(with: .failure(NFCScanError.notSupported))
+                return
+            }
+            newSession.alertMessage = prompt
             self.session = newSession
-            newSession?.begin()
+            newSession.begin()
         }
     }
 
@@ -61,10 +66,11 @@ final class NFCScannerService: NSObject, @unchecked Sendable {
     }
 }
 
-extension NFCScannerService: NFCTagReaderSessionDelegate {
+extension NFCScannerService: @preconcurrency NFCTagReaderSessionDelegate {
     func tagReaderSessionDidBecomeActive(_ session: NFCTagReaderSession) {}
 
     func tagReaderSession(_ session: NFCTagReaderSession, didInvalidateWithError error: Error) {
+        guard session === self.session else { return }
         let nsError = error as NSError
         if nsError.domain == NFCErrorDomain,
            nsError.code == NFCReaderError.readerSessionInvalidationErrorUserCanceled.rawValue {
@@ -78,32 +84,32 @@ extension NFCScannerService: NFCTagReaderSessionDelegate {
     }
 
     func tagReaderSession(_ session: NFCTagReaderSession, didDetect tags: [NFCTag]) {
-        guard let firstTag = tags.first else { return }
+        guard session === self.session, let firstTag = tags.first else { return }
+        let tagID: String
+        switch firstTag {
+        case .miFare(let tag): tagID = "MIFARE-" + Self.hexIdentifier(from: tag.identifier)
+        case .iso15693(let tag): tagID = "ISO15693-" + Self.hexIdentifier(from: tag.identifier)
+        case .iso7816(let tag): tagID = "ISO7816-" + Self.hexIdentifier(from: tag.identifier)
+        case .feliCa(let tag): tagID = "FELICA-" + Self.hexIdentifier(from: tag.currentIDm)
+        @unknown default:
+            session.invalidate(errorMessage: "Unbekannter Tag.")
+            finish(with: .failure(NFCScanError.notSupported))
+            return
+        }
 
+        let sessionID = ObjectIdentifier(session)
         session.connect(to: firstTag) { [weak self] error in
-            if let error {
-                session.invalidate(errorMessage: "Tag konnte nicht gelesen werden.")
-                self?.finish(with: .failure(NFCScanError.readFailed(error.localizedDescription)))
-                return
+            Task { @MainActor in
+                guard let self, let current = self.session, ObjectIdentifier(current) == sessionID else { return }
+                if let error {
+                    current.invalidate(errorMessage: "Tag konnte nicht gelesen werden.")
+                    self.finish(with: .failure(NFCScanError.readFailed(error.localizedDescription)))
+                } else {
+                    current.alertMessage = "NFC-Tag erkannt!"
+                    current.invalidate()
+                    self.finish(with: .success(tagID))
+                }
             }
-
-            let tagID: String
-            switch firstTag {
-            case .miFare(let miFareTag):
-                tagID = "MIFARE-" + Self.hexIdentifier(from: miFareTag.identifier)
-            case .iso15693(let iso15693Tag):
-                tagID = "ISO15693-" + Self.hexIdentifier(from: iso15693Tag.identifier)
-            case .iso7816(let iso7816Tag):
-                tagID = "ISO7816-" + Self.hexIdentifier(from: iso7816Tag.identifier)
-            case .feliCa(let feliCaTag):
-                tagID = "FELICA-" + Self.hexIdentifier(from: feliCaTag.currentIDm)
-            @unknown default:
-                tagID = "TAG-\(UUID().uuidString.prefix(8))"
-            }
-
-            session.alertMessage = "NFC-Tag erkannt!"
-            session.invalidate()
-            self?.finish(with: .success(tagID))
         }
     }
 }

@@ -39,6 +39,8 @@
 	<string>Nudge erkennt im Hintergrund, wann du Zuhause oder auf der Arbeit ankommst oder gehst, damit deine Regeln automatisch greifen.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Nudge erkennt deine gespeicherten Orte (z. B. Zuhause oder Arbeit), um passende Bildschirmzeit-Regeln automatisch zu aktivieren.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

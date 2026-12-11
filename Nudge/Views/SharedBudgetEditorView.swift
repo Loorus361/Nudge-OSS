@@ -6,16 +6,56 @@ struct SharedBudgetEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State var budget: SharedBudgetConfig
 
+    @State private var participants: Set<UUID>?
+
+    private var selected: Set<UUID> {
+        participants ?? Set(appState.config.rules.filter(\.includeInSharedBudget).map(\.id))
+    }
+
+    private var missingRule: Bool {
+        !appState.config.rules.contains { selected.contains($0.id) && $0.isEnabled && $0.hasMeasuredTargets }
+    }
+
+    private var missingChallenge: Bool {
+        budget.unlockPolicy.allowUnlock && !budget.unlockPolicy.hasAvailableChallenge(in: appState.config)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     Toggle("Gemeinsames Budget aktivieren", isOn: $budget.isEnabled)
                 } footer: {
-                    Text("Zählt die Nutzungszeit aller Regeln mit aktiviertem „Zählt ins gemeinsame Tagesbudget“ zusammen – damit du nicht trotz Einzellimits auf Stunden kommst.")
+                    Text("Die ausgewählten Regeln teilen sich ein Limit. Einzelne Sperren gelten weiterhin.")
                 }
 
                 if budget.isEnabled {
+                    Section {
+                        ForEach(appState.config.rules) { rule in
+                            Toggle(isOn: Binding(get: { selected.contains(rule.id) }, set: { include in
+                                var ids = selected
+                                if include { ids.insert(rule.id) } else { ids.remove(rule.id) }
+                                participants = ids
+                            })) {
+                                VStack(alignment: .leading) {
+                                    if appState.protection(for: rule.id) != nil {
+                                        Label(rule.name, systemImage: "lock.fill")
+                                    } else {
+                                        Text(rule.name)
+                                    }
+                                    if !rule.isEnabled || !rule.hasMeasuredTargets {
+                                        Text(!rule.isEnabled ? "Ausgeschaltet" : "Ohne messbare Nutzung")
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            .disabled(appState.protection(for: rule.id) != nil)
+                        }
+                    } header: {
+                        Text("Verknüpfte Regeln")
+                    } footer: {
+                        if missingRule { Text("Wähle mindestens eine aktive Regel mit Apps aus der Bildschirmzeit-Auswahl.").foregroundStyle(Color.ember) }
+                    }
                     Section("Limit & Ort") {
                         Picker("Gesamtlimit pro Tag", selection: $budget.dailyLimitMinutes) {
                             ForEach([15, 20, 30, 45, 60, 75, 90, 120], id: \.self) { min in
@@ -38,7 +78,7 @@ struct SharedBudgetEditorView: View {
                         }
                     }
 
-                    Section("Freischaltung bei Erreichen") {
+                    Section("Freischalten") {
                         Toggle("Verlängerung über Hürde erlauben", isOn: $budget.unlockPolicy.allowUnlock)
                         if budget.unlockPolicy.allowUnlock {
                             Picker("Zeit pro Verlängerung", selection: $budget.unlockPolicy.extensionMinutes) {
@@ -50,11 +90,15 @@ struct SharedBudgetEditorView: View {
                             Toggle("Emoji-Suche + Zeichen", isOn: $budget.unlockPolicy.allowEmojiCode)
                             Toggle("NFC-Tag scannen", isOn: $budget.unlockPolicy.allowNFC)
                             Toggle("QR-Code scannen", isOn: $budget.unlockPolicy.allowQR)
+                            if missingChallenge {
+                                Text("Wähle mindestens eine verfügbare Hürde.").foregroundStyle(Color.ember)
+                            }
                         }
                     }
                 }
             }
-            .navigationTitle("Gemeinsames Budget")
+            .nudgeForm()
+            .navigationTitle("Tagesbudget")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -62,10 +106,15 @@ struct SharedBudgetEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Speichern") {
-                        appState.updateSharedBudget(budget)
+                        var config = appState.config
+                        config.sharedBudget = budget
+                        for index in config.rules.indices {
+                            config.rules[index].includeInSharedBudget = selected.contains(config.rules[index].id)
+                        }
+                        appState.saveConfiguration(config)
                         dismiss()
                     }
-                    .fontWeight(.semibold)
+                    .disabled(budget.isEnabled && (missingRule || missingChallenge))
                 }
             }
         }

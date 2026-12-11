@@ -8,14 +8,29 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
 
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
-        // Triggers automatic daily rollover at midnight and applies time-window shields
-        _ = store.loadRuntimeState()
-        NudgeEngine.recomputeAndApplyShields(store: store)
+        if activity == NudgeConstants.learningDay {
+            store.mutateRuntimeState { $0.recordLearning(minutes: 0) }
+            NudgeEngine.syncSchedulesAndShields(store: store, dependenciesOnly: true)
+        } else {
+            refreshWindow(activity)
+        }
     }
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
-        NudgeEngine.recomputeAndApplyShields(store: store)
+        refreshWindow(activity)
+    }
+
+    private func refreshWindow(_ activity: DeviceActivityName) {
+        let config = store.loadConfiguration()
+        if config.rules.contains(where: {
+            rule in rule.periods.contains { NudgeEngine.periodActivity(rule, $0) == activity } &&
+                (rule.weeklyPlan != nil || (rule.includeInSharedBudget && config.sharedBudget.isEnabled) || rule.unlockPolicy.allowLearningApp)
+        }) {
+            NudgeEngine.syncSchedulesAndShields(store: store, dependenciesOnly: true)
+        } else {
+            NudgeEngine.recomputeAndApplyShields(store: store)
+        }
     }
 
     override func eventDidReachThreshold(_ event: DeviceActivityEvent.Name, activity: DeviceActivityName) {
@@ -25,34 +40,56 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         let config = store.loadConfiguration()
         let now = Date()
 
-        // 1. Individual rule warning
-        if raw.hasPrefix("warn_"),
-           let id = UUID(uuidString: String(raw.dropFirst(5))),
-           let rule = config.rules.first(where: { $0.id == id }) {
-            NudgeNotifications.sendWarning(
-                title: "Noch \(rule.warningBeforeMinutes) Min. übrig",
-                body: "Gleich greift dein Limit für „\(rule.name)“. Zeit, langsam abzuschließen."
-            )
-            store.mutateRuntimeState(now: now) { state in
-                state.appendEvent("Vorwarnung: \(rule.name) (\(rule.warningBeforeMinutes) Min.)", date: now)
+        if activity == NudgeConstants.learningDay {
+            guard raw.hasPrefix("daily_"), let minutes = Int(raw.dropFirst(6)),
+                  config.rules.contains(where: \.tracksLearning) else { return }
+            var earned = false
+            let updated = store.mutateRuntimeState(now: now) { state in
+                let before = state.hasLearningCredit(in: config)
+                state.recordLearning(minutes: minutes)
+                earned = !before && state.hasLearningCredit(in: config)
+                if earned { state.appendEvent("Lernbonus bereit", date: now) }
+            }
+            if earned {
+                NudgeNotifications.sendEarnReward(identifier: "nudge.learning.\(updated.dayKey)",
+                    title: "Lernziel erreicht", body: "Dein Bonus wartet bis Mitternacht in Nudge auf dich.")
             }
             return
         }
 
-        // 2. Individual rule daily limit reached
-        if raw.hasPrefix("limit_"),
-           let id = UUID(uuidString: String(raw.dropFirst(6))),
-           let rule = config.rules.first(where: { $0.id == id }) {
+        let parts = raw.split(separator: ":")
+        if parts.count == 3, let total = Int(parts[1]), let minute = Int(parts[2]), minute > 0, minute <= total {
+            handleMeter(String(parts[0]), activity: activity, event: event, total: total, minute: minute,
+                        config: config, now: now)
+            return
+        }
+
+        // Old registrations can still fire before the first launch after an update.
+        if let rule = config.rules.first(where: { NudgeConstants.activityName(forRuleID: $0.id) == activity }),
+           rule.weeklyPlan == nil,
+           event == NudgeConstants.limitEventName(forRuleID: rule.id) || event == NudgeConstants.warnEventName(forRuleID: rule.id) {
+            let total = rule.dailyLimitMinutes
+            let minute = raw.hasPrefix("warn_") ? total - rule.warningBeforeMinutes : total
+            handleMeter("usage", activity: activity, event: event, total: total, minute: minute, config: config, now: now)
+            return
+        }
+        if event == NudgeConstants.sharedBudgetLimitEventName || event == NudgeConstants.sharedBudgetWarnEventName {
+            let total = config.sharedBudget.dailyLimitMinutes
+            let minute = event == NudgeConstants.sharedBudgetWarnEventName ? total - config.sharedBudget.warningBeforeMinutes : total
+            handleMeter("shared", activity: activity, event: event, total: total, minute: minute, config: config, now: now)
+            return
+        }
+        // End events from unlocks already in progress during an app update.
+        if activity == NudgeConstants.learningBonus {
+            guard raw == DailyRuntimeState.todayKey(for: now) else { return }
             store.mutateRuntimeState(now: now) { state in
-                state.limitReachedRuleIDs.insert(id)
-                state.appendEvent("Limit erreicht: \(rule.name)", date: now)
+                guard state.learningReset?.active == true else { return }
+                if let id = state.learningReset?.ruleID { state.bonusUsage?[id] = nil }
+                state.learningReset?.active = false
+                state.appendEvent("Lernbonus aufgebraucht", date: now)
             }
-            // Apply shield AND start fresh learning-app monitor now that the rule is shielded
-            NudgeEngine.syncSchedulesAndShields(store: store, resetLearningMonitors: true, now: now)
-            NudgeNotifications.sendWarning(
-                title: "Limit erreicht · \(rule.name)",
-                body: "Deine \(rule.dailyLimitMinutes) Minuten sind um."
-            )
+            DeviceActivityCenter().stopMonitoring([activity])
+            NudgeEngine.syncSchedulesAndShields(store: store, dependenciesOnly: true, now: now)
             return
         }
 
@@ -61,38 +98,11 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
            let id = UUID(uuidString: String(raw.dropFirst(11))) {
             let ruleName = config.rules.first(where: { $0.id == id })?.name ?? "Regel"
             store.mutateRuntimeState(now: now) { state in
-                state.activeUsageUnlockRuleIDs.remove(id)
-                state.temporaryUnlockUntilByRule.removeValue(forKey: id)
+                state.finishExtension(for: id, at: now)
                 state.appendEvent("Verlängerung vorbei: \(ruleName)", date: now)
             }
             DeviceActivityCenter().stopMonitoring([NudgeConstants.unlockActivityName(forRuleID: id)])
-            NudgeEngine.syncSchedulesAndShields(store: store, resetLearningMonitors: true, now: now)
-            return
-        }
-
-        // 4. Shared budget warning
-        if raw == NudgeConstants.sharedBudgetWarnEventName.rawValue {
-            NudgeNotifications.sendWarning(
-                title: "Noch \(config.sharedBudget.warningBeforeMinutes) Min. im Tagesbudget",
-                body: "Dein gemeinsames Bildschirmzeit-Budget ist fast aufgebraucht."
-            )
-            store.mutateRuntimeState(now: now) { state in
-                state.appendEvent("Vorwarnung: Gemeinsames Budget", date: now)
-            }
-            return
-        }
-
-        // 5. Shared budget limit reached
-        if raw == NudgeConstants.sharedBudgetLimitEventName.rawValue {
-            store.mutateRuntimeState(now: now) { state in
-                state.sharedBudgetLimitReached = true
-                state.appendEvent("Gemeinsames Budget erreicht", date: now)
-            }
-            NudgeEngine.recomputeAndApplyShields(store: store, now: now)
-            NudgeNotifications.sendWarning(
-                title: "Tagesbudget erreicht",
-                body: "Deine \(config.sharedBudget.dailyLimitMinutes) Minuten Gesamtbudget sind aufgebraucht."
-            )
+            NudgeEngine.syncSchedulesAndShields(store: store, dependenciesOnly: true, now: now)
             return
         }
 
@@ -108,34 +118,33 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
             return
         }
 
-        // 7. Per-rule learning-app unlock reached (e.g., Korean app -> unlocks this specific rule)
-        if raw.hasPrefix("rule_learn_goal_"),
-           let id = UUID(uuidString: String(raw.dropFirst(16))),
-           let rule = config.rules.first(where: { $0.id == id }) {
-            // Immediately stop the learning monitor so it can NEVER fire in a loop!
-            DeviceActivityCenter().stopMonitoring([NudgeConstants.ruleLearningActivityName(forRuleID: id)])
-
-            // Idempotency guard: only unlock & notify if the rule is STILL shielded right now
-            let currentState = store.loadRuntimeState(now: now)
-            guard NudgeEngine.isRuleCurrentlyShielded(rule, config: config, state: currentState, now: now) else {
-                return
-            }
-
-            let reward = rule.unlockPolicy.extensionMinutes
+        // A delayed callback from a previous unlock must not finish the new session.
+        if activity.rawValue.hasPrefix("rule_learn_"), raw.hasPrefix("session_"),
+           let id = UUID(uuidString: String(activity.rawValue.dropFirst("rule_learn_".count))),
+           let rule = config.rules.first(where: { $0.id == id }), rule.tracksLearning, rule.permitsUnlock(at: now),
+           let period = rule.period(at: now), raw.hasPrefix("session_\(period.id)_"),
+           let suffix = raw.split(separator: "_").last, let minutes = Int(suffix),
+           DeviceActivityCenter().events(for: activity)[event] != nil {
             let required = rule.unlockPolicy.learningRequiredMinutes
+            var finished = false
             store.mutateRuntimeState(now: now) { state in
-                state.earnedCountByEarnRule[id, default: 0] += 1
-                state.appendEvent("Lernzeit geschafft: +\(reward) Min. für \(rule.name)", date: now)
+                guard NudgeEngine.status(of: rule, config: config, state: state, now: now) == .blocked(.rule(id)),
+                      minutes > (state.learningProgress?[id] ?? 0) else { return }
+                if state.learningProgress == nil { state.learningProgress = [:] }
+                state.learningProgress?[id] = minutes
+                finished = minutes >= required
             }
-
-            NudgeEngine.grantTemporaryUnlock(
+            guard finished else { return }
+            let reward = rule.unlockPolicy.extensionMinutes
+            guard NudgeEngine.grantTemporaryUnlock(
                 for: .rule(rule.id),
                 minutes: reward,
                 reason: "Lernzeit (\(required) Min.)",
                 countAsExtension: false,
+                learningGoal: true,
                 store: store,
                 now: now
-            )
+            ) else { return }
 
             NudgeNotifications.sendEarnReward(
                 identifier: "nudge.earn.\(rule.id.uuidString)",
@@ -193,6 +202,100 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
                 title: "Stark! \(earnRule.requiredMinutes) Min. \(earnRule.name)",
                 body: "Du hast dir +\(earnRule.rewardMinutes) Minuten Bonus-Zeit freigeschaltet."
             )
+        }
+    }
+}
+
+extension DeviceActivityMonitorExtension {
+    private func handleMeter(_ prefix: String, activity: DeviceActivityName, event: DeviceActivityEvent.Name,
+                             total: Int, minute: Int, config: AppConfiguration, now: Date) {
+        defer { NudgeLive.refresh() }
+        if prefix == "usage" {
+            let zones = store.loadRuntimeState(now: now).activeZoneIDs
+            guard let rule = config.rules.first(where: { rule in
+                guard let period = rule.period(at: now), period.limit == total else { return false }
+                return NudgeEngine.periodActivity(rule, period) == activity
+            }), NudgeEngine.isRuleInScope(rule, activeZoneIDs: zones, now: now)
+            else { return }
+            var notice = (warn: false, limit: false)
+            store.mutateRuntimeState(now: now) { state in
+                notice = state.recordUsage(minute, for: rule, now: now)
+                if notice.warn { state.appendEvent("Vorwarnung · \(rule.name)", date: now) }
+                if notice.limit { state.appendEvent("Limit erreicht · \(rule.name)", date: now) }
+            }
+            if notice.limit {
+                NudgeEngine.syncSchedulesAndShields(store: store, dependenciesOnly: true, now: now)
+                NudgeNotifications.sendWarning(title: "Limit erreicht · \(rule.name)", body: "Deine \(total) Minuten sind um.")
+            } else if notice.warn {
+                NudgeNotifications.sendWarning(title: "Noch \(total - minute) Min. übrig", body: "Gleich greift dein Limit für „\(rule.name)“.")
+            }
+            return
+        }
+
+        if prefix == "shared" {
+            guard config.sharedBudget.isEnabled, total == config.sharedBudget.dailyLimitMinutes,
+                  NudgeEngine.isSharedBudgetInScope(config, activeZoneIDs: store.loadRuntimeState(now: now).activeZoneIDs, now: now)
+            else { return }
+            var warn = false
+            var limit = false
+            store.mutateRuntimeState(now: now) { state in
+                guard !state.sharedBudgetLimitReached else { return }
+                if state.sharedUsage?.total != total { state.sharedUsage = UsageMeter(key: state.dayKey, total: total) }
+                guard minute > (state.sharedUsage?.used ?? 0) else { return }
+                state.sharedUsage?.used = minute
+                if minute == total {
+                    limit = true
+                    state.sharedBudgetLimitReached = true
+                    state.appendEvent("Gemeinsames Budget erreicht", date: now)
+                } else if total - minute == config.sharedBudget.warningBeforeMinutes, state.sharedBudgetWarned != true {
+                    warn = true
+                    state.sharedBudgetWarned = true
+                    state.appendEvent("Vorwarnung · Tagesbudget", date: now)
+                }
+            }
+            if limit {
+                NudgeEngine.recomputeAndApplyShields(store: store, now: now)
+                NudgeNotifications.sendWarning(title: "Tagesbudget erreicht", body: "Deine \(total) Minuten sind aufgebraucht.")
+            } else if warn {
+                NudgeNotifications.sendWarning(title: "Noch \(total - minute) Min. im Tagesbudget", body: "Dein gemeinsames Budget ist fast aufgebraucht.")
+            }
+            return
+        }
+
+        let center = DeviceActivityCenter()
+        guard center.events(for: activity)[event] != nil else { return }
+        var finished = false
+        store.mutateRuntimeState(now: now) { state in
+            if prefix.hasPrefix("sharedExtra-"), state.activeSharedBudgetUsageUnlock {
+                let previous = state.sharedUsage?.used ?? 0
+                state.sharedUsage?.used = max(minute, previous)
+                guard minute == total else { return }
+                state.activeSharedBudgetUsageUnlock = false
+                state.sharedBudgetUnlockUntil = nil
+                state.appendEvent("Budget-Verlängerung vorbei", date: now)
+            } else {
+                let learning = prefix == "learned-" + state.dayKey
+                let id = learning ? state.learningReset?.ruleID : state.activeUsageUnlockRuleIDs.first {
+                    NudgeConstants.unlockActivityName(forRuleID: $0) == activity
+                }
+                guard let id, var meter = state.bonusUsage?[id], meter.total == total else { return }
+                meter.used = max(meter.used, minute)
+                state.bonusUsage?[id] = meter
+                guard minute == total else { return }
+                if learning {
+                    state.learningReset?.active = false
+                    state.bonusUsage?[id] = nil
+                } else {
+                    state.finishExtension(for: id, at: now)
+                }
+                let name = config.rules.first { $0.id == id }?.name ?? "Regel"
+                state.appendEvent("Bonus vorbei · \(name)", date: now)
+            }
+            finished = true
+        }
+        if finished {
+            center.stopMonitoring([activity])
+            NudgeEngine.syncSchedulesAndShields(store: store, dependenciesOnly: true, now: now)
         }
     }
 }

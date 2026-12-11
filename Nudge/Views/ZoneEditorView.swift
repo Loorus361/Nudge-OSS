@@ -13,6 +13,10 @@ struct ZoneEditorView: View {
     @State private var cameraPosition: MapCameraPosition
 
     private let existingID: UUID?
+    private let onSave: ((UUID) -> Void)?
+    @State private var hasPosition: Bool
+    @State private var awaitingLocation = false
+    @State private var deleting = false
 
     private let symbols = [
         ("house.fill", "Zuhause"),
@@ -23,7 +27,9 @@ struct ZoneEditorView: View {
         ("mappin.circle.fill", "Ort")
     ]
 
-    init(zone: LocationZone?, defaultLocation: CLLocation?) {
+    init(zone: LocationZone?, defaultLocation: CLLocation?, onSave: ((UUID) -> Void)? = nil) {
+        self.onSave = onSave
+        _hasPosition = State(initialValue: zone != nil || defaultLocation != nil)
         self.existingID = zone?.id
         self._name = State(initialValue: zone?.name ?? "Zuhause")
         self._symbol = State(initialValue: zone?.symbol ?? "house.fill")
@@ -105,25 +111,18 @@ struct ZoneEditorView: View {
                         .onTapGesture { point in
                             if let tapped = proxy.convert(point, from: .local) {
                                 coordinate = tapped
+                                hasPosition = true
+                                awaitingLocation = false
                             }
                         }
                     }
 
                     Button {
-                        if let loc = appState.locationManager.lastLocation {
-                            coordinate = loc.coordinate
-                            cameraPosition = .region(
-                                MKCoordinateRegion(
-                                    center: loc.coordinate,
-                                    latitudinalMeters: max(400, radiusMeters * 3.5),
-                                    longitudinalMeters: max(400, radiusMeters * 3.5)
-                                )
-                            )
-                        } else {
-                            appState.locationManager.requestOneTimeLocation()
-                        }
+                        awaitingLocation = true
+                        appState.locationManager.requestOneTimeLocation()
+                        if appState.locationManager.locationError != nil { awaitingLocation = false }
                     } label: {
-                        Label("Meinen aktuellen Standort verwenden", systemImage: "location.fill")
+                        Label(awaitingLocation ? "Standort wird gesucht …" : "Aktuellen Standort verwenden", systemImage: "location.fill")
                     }
 
                     VStack(alignment: .leading) {
@@ -138,18 +137,33 @@ struct ZoneEditorView: View {
                 } header: {
                     Text("Position auf der Karte")
                 } footer: {
-                    Text("Tippe auf die Karte oder nutze deinen aktuellen Standort. 125–200 m funktionieren für Zuhause am zuverlässigsten.")
+                    Text(appState.locationManager.locationError ?? "Tippe auf die Karte oder nutze deinen aktuellen Standort.")
                 }
 
                 if let existingID,
                    let existing = appState.config.zones.first(where: { $0.id == existingID }) {
                     Section {
-                        Button("Ort löschen", role: .destructive) {
-                            appState.deleteZone(existing)
-                            dismiss()
+                        Button("Ort löschen", role: .destructive) { deleting = true }
+                        .confirmationDialog("Ort löschen? Verknüpfte Regeln und Budgets gelten danach überall.", isPresented: $deleting, titleVisibility: .visible) {
+                            Button("Ort löschen", role: .destructive) {
+                                appState.deleteZone(existing)
+                                dismiss()
+                            }
                         }
                     }
                 }
+            }
+            .nudgeForm()
+            .onChange(of: appState.locationManager.lastLocation) { _, location in
+                guard awaitingLocation, let location else { return }
+                awaitingLocation = false
+                hasPosition = true
+                coordinate = location.coordinate
+                let span = max(400, radiusMeters * 3.5)
+                cameraPosition = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: span, longitudinalMeters: span))
+            }
+            .onChange(of: appState.locationManager.locationError) { _, error in
+                if error != nil { awaitingLocation = false }
             }
             .navigationTitle(existingID == nil ? "Neuer Ort" : "Ort bearbeiten")
             .navigationBarTitleDisplayMode(.inline)
@@ -169,9 +183,10 @@ struct ZoneEditorView: View {
                             symbol: symbol
                         )
                         appState.upsertZone(zone)
+                        onSave?(zone.id)
                         dismiss()
                     }
-                    .fontWeight(.semibold)
+                    .fontWeight(.semibold).disabled(!hasPosition || awaitingLocation)
                 }
             }
         }

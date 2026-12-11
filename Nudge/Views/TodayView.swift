@@ -1,397 +1,384 @@
 import SwiftUI
 import FamilyControls
-import DeviceActivity
 import NudgeCore
 
 struct TodayView: View {
-    @Environment(AppState.self) private var appState
-    @State private var showRecentEvents = false
+    @Environment(AppState.self) private var app
+    @State private var draft: ScreenTimeRule?
+    @State private var editBudget = false
+    @State private var permissions = false
 
-    private var needsAnyPermission: Bool {
-        appState.familyControlsStatus != .approved
-            || !appState.locationManager.isAlwaysAuthorized
-            || appState.notificationStatus != .authorized
+    private var rules: [ScreenTimeRule] { app.config.rules }
+    private var enabled: [ScreenTimeRule] { rules.filter(\.isEnabled) }
+    private var ready: Bool { app.familyControlsStatus == .approved }
+    private var scoped: [ScreenTimeRule] {
+        enabled.filter { NudgeEngine.isRuleInScope($0, activeZoneIDs: app.runtimeState.activeZoneIDs) }
     }
-
-    private var activeZones: [LocationZone] {
-        appState.config.zones.filter { appState.runtimeState.activeZoneIDs.contains($0.id) }
+    private var blocked: [ScreenTimeRule] {
+        scoped.filter { NudgeEngine.isRuleCurrentlyShielded($0, config: app.config, state: app.runtimeState) }
+    }
+    private var headline: String {
+        if rules.isEmpty { return "Deine Zeit,\ndeine Regeln." }
+        if !ready { return "Freigabe fehlt" }
+        if enabled.isEmpty { return "Alle Regeln aus" }
+        if !blocked.isEmpty { return blocked.count == 1 ? "1 Sperre aktiv" : "\(blocked.count) Sperren aktiv" }
+        if scoped.isEmpty { return "Gerade frei" }
+        return scoped.count == 1 ? "1 Regel aktiv" : "\(scoped.count) Regeln aktiv"
+    }
+    private var caption: String {
+        if rules.isEmpty { return "Wähle, welche Apps du bewusster nutzen willst." }
+        if !ready { return "Erlaube Bildschirmzeit, damit deine Regeln greifen." }
+        if enabled.isEmpty { return "Aktiviere eine Regel, um wieder zu starten." }
+        if scoped.isEmpty { return "Zurzeit greift keine deiner Regeln." }
+        let zones = app.config.zones.filter { app.runtimeState.activeZoneIDs.contains($0.id) }
+        if !zones.isEmpty { return zones.map(\.name).joined(separator: ", ") }
+        return blocked.isEmpty ? "Aktuell ist nichts gesperrt." : "Die gesperrten Apps findest du unten."
     }
 
     var body: some View {
         NavigationStack {
-            List {
-                if needsAnyPermission {
-                    permissionsSection
-                }
-
-                locationAndLockSection
-
-                activeRulesSection
-
-                if appState.config.sharedBudget.isEnabled {
-                    sharedBudgetSection
-                }
-
-                if !appState.runtimeState.recentEvents.isEmpty {
-                    eventsSection
-                }
-            }
-            .navigationTitle("Nudge")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        appState.locationManager.requestOneTimeLocation()
-                        appState.onAppBecomeActive()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    PebbleBanner {
+                        VStack(alignment: .leading, spacing: 9) {
+                            Text(Date.now.formatted(.dateTime.locale(Locale(identifier: "de_DE")).weekday(.wide).day().month(.wide)))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color(red: 1, green: 0.77, blue: 0.54))
+                            Text(headline).font(.system(.title, design: .rounded, weight: .bold))
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(caption).font(.subheadline).foregroundStyle(.white.opacity(0.85))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    .accessibilityLabel("Aktualisieren")
-                }
-            }
-        }
-    }
 
-    // MARK: - Permissions Card
-
-    private var permissionsSection: some View {
-        Section {
-            if appState.familyControlsStatus != .approved {
-                permissionRow(
-                    icon: "hourglass.badge.plus",
-                    color: .accentColor,
-                    title: "Bildschirmzeit erlauben",
-                    subtitle: "Wird benötigt, um Apps & Websites zu pausieren.",
-                    buttonTitle: "Erlauben"
-                ) {
-                    Task { await appState.requestFamilyControlsAuthorization() }
-                }
-            }
-
-            if !appState.locationManager.isAlwaysAuthorized {
-                permissionRow(
-                    icon: "location.fill",
-                    color: .blue,
-                    title: appState.locationManager.isAtLeastWhenInUse
-                        ? "Standort auf „Immer“ stellen"
-                        : "Standort erlauben",
-                    subtitle: "Damit Zuhause/Arbeit automatisch im Hintergrund erkannt werden.",
-                    buttonTitle: appState.locationManager.isAtLeastWhenInUse ? "Einstellungen" : "Erlauben"
-                ) {
-                    if appState.locationManager.isAtLeastWhenInUse {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            UIApplication.shared.open(url)
+                    if rules.isEmpty {
+                        Button { open(ScreenTimeRule(name: "")) } label: {
+                            Label("Eigene Regel erstellen", systemImage: "plus")
+                                .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 9)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.roundedRectangle(radius: 17))
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Mit Vorlage starten").sectionTitle()
+                            TemplateList(select: open)
                         }
                     } else {
-                        appState.locationManager.requestWhenInUseThenAlways()
+                        if !ready || app.needsLocation || app.needsNotifications {
+                            Button { permissions = true } label: {
+                                ActionRow(icon: "exclamationmark.triangle.fill",
+                                          title: !ready ? "Bildschirmzeit erlauben" : app.needsLocation ? "Standort prüfen" : "Vorwarnungen aktivieren",
+                                          detail: !ready ? "Freigaben verwalten" : app.needsLocation ? "Für automatische Ortswechsel" : "Für Hinweise vor dem Limit",
+                                          tint: .ember).paperCard()
+                            }.buttonStyle(.plain)
+                        }
+                        if ready && app.config.rules.contains(where: \.tracksLearning) {
+                            LearningDayCard()
+                        }
+                        if app.config.sharedBudget.isEnabled {
+                            BudgetCard { editBudget = true }
+                        }
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                Text("Deine Regeln").sectionTitle()
+                                Spacer()
+                                Button { open(ScreenTimeRule(name: "")) } label: {
+                                    Label("Neu", systemImage: "plus").font(.subheadline.bold())
+                                }.buttonStyle(.bordered)
+                            }
+                            ForEach(rules.sorted { priority($0) < priority($1) }) { rule in
+                                TodayRuleCard(rule: rule) { open(rule) }
+                            }
+                        }
+                    }
+                    if app.isSettingsLocked {
+                        Button { app.protectionSheet = .all } label: {
+                            ActionRow(icon: "lock.shield.fill", title: "Einstellungen geschützt",
+                                      detail: "Noch \(app.config.settingsLock.remainingDescription())").paperCard()
+                        }.buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 24)
             }
-
-            if appState.notificationStatus != .authorized {
-                permissionRow(
-                    icon: "bell.badge.fill",
-                    color: .orange,
-                    title: "Mitteilungen erlauben",
-                    subtitle: "Für 5-Min.-Vorwarnungen & den Sprung vom Sperrbildschirm zur Hürde.",
-                    buttonTitle: "Erlauben"
-                ) {
-                    Task { await appState.requestNotificationPermission() }
+            .background(Color.canvas)
+            .navigationTitle("Heute")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { permissions = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Freigaben")
                 }
+                ToolbarItem(placement: .topBarTrailing) { ProtectionButton() }
             }
-        } header: {
-            Text("Einmalige Freigaben")
+            .refreshable {
+                if app.locationManager.isAtLeastWhenInUse && !app.config.zones.isEmpty {
+                    app.locationManager.requestOneTimeLocation()
+                }
+                app.onAppBecomeActive()
+            }
+            .sheet(item: $draft) { rule in
+                RuleEditorView(rule: rule, isNew: !rules.contains { $0.id == rule.id })
+            }
+            .sheet(isPresented: $editBudget) { SharedBudgetEditorView(budget: app.config.sharedBudget) }
+            .sheet(isPresented: $permissions) { PermissionsView() }
         }
     }
 
-    private func permissionRow(
-        icon: String,
-        color: Color,
-        title: String,
-        subtitle: String,
-        buttonTitle: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(color)
-                .frame(width: 28)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            Button(buttonTitle, action: action)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+    private func priority(_ rule: ScreenTimeRule) -> Int {
+        switch NudgeEngine.status(of: rule, config: app.config, state: app.runtimeState) {
+        case .blocked: 0
+        case .bonus: 1
+        case .monitoring: 2
+        case .scheduled, .away, .missingTargets: 3
+        case .disabled: 4
         }
-        .padding(.vertical, 2)
     }
 
-    // MARK: - Location & Settings Lock
+    private func open(_ rule: ScreenTimeRule) {
+        if let protection = app.protection(for: rule.id) { app.protectionSheet = protection } else { draft = rule }
+    }
+}
 
-    private var locationAndLockSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                Image(systemName: activeZones.isEmpty ? "figure.walk" : (activeZones.first?.symbol ?? "mappin.circle.fill"))
-                    .font(.title2)
-                    .foregroundStyle(activeZones.isEmpty ? .secondary : Color.accentColor)
-                    .frame(width: 32)
+private struct TodayRuleCard: View {
+    @Environment(AppState.self) private var app
+    let rule: ScreenTimeRule
+    let edit: () -> Void
+    private var status: RuleStatus {
+        NudgeEngine.status(of: rule, config: app.config, state: app.runtimeState)
+    }
+    private var ready: Bool { app.familyControlsStatus == .approved }
+    private var label: String {
+        if !ready && rule.isEnabled { return "Freigabe fehlt" }
+        switch status {
+        case .disabled: return "Aus"
+        case .missingTargets: return "Auswahl fehlt"
+        case .scheduled:
+            if let date = rule.nextStart(after: Date()) {
+                return "Frei bis " + date.formatted(.dateTime.locale(Locale(identifier: "de_DE")).weekday(.abbreviated).hour().minute())
+            }
+            return String(format: "Ab %02d:%02d Uhr", rule.timeWindow.startHour, rule.timeWindow.startMinute)
+        case .away: return "Anderer Ort"
+        case .monitoring: return "Aktiv"
+        case .bonus: return "Bonus aktiv"
+        case .blocked(.sharedBudget): return "Tagesbudget erreicht"
+        case .blocked(.rule): return "Gesperrt"
+        }
+    }
+    private var tint: Color {
+        switch status {
+        case .blocked, .missingTargets: .ember
+        case .bonus, .monitoring: .accentColor
+        default: .secondary
+        }
+    }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(activeZones.isEmpty ? "Unterwegs" : activeZones.map(\.name).joined(separator: ", "))
-                        .font(.headline)
-                    Text(activeZones.isEmpty
-                         ? (appState.config.zones.isEmpty
-                            ? "Noch keine Orte angelegt (Tab „Hürden & Orte“)"
-                            : "Aktuell in keiner gespeicherten Zone")
-                         : "Standort-Regeln für diesen Ort sind aktiv")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+    var body: some View {
+        let policy = rule.unlockPolicy
+        let used = app.runtimeState.extensionsUsedByRule[rule.id] ?? 0
+        let offer = rule.offer(in: app.runtimeState)
+        VStack(alignment: .leading, spacing: 12) {
+            Button(action: edit) {
+                ActionRow(icon: rule.symbol, title: rule.name, detail: rule.schedule(in: app.config), tint: tint)
+            }.buttonStyle(.plain)
+            Divider()
+            ViewThatFits(in: .horizontal) {
+                HStack { statusLabel; Spacer(); limit }
+                VStack(alignment: .leading) { statusLabel; limit }
+            }
+            if ready && app.runtimeState.failedSchedules?.contains(rule.id) == true {
+                Label("iOS konnte den Zeitplan nicht aktivieren. Reduziere die Zahl der Zeiträume und aktualisiere erneut.", systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(Color.ember)
+            } else if ready, let estimate = NudgeEngine.estimate(for: rule, config: app.config, state: app.runtimeState) {
+                LiveTimeRow(rule: rule, estimate: estimate)
+            }
+            if let until = app.deadline(for: .rule(rule.id)) {
+                Label("Regelschutz · " + SettingsLockSheet.deadlineText(until), systemImage: "lock.fill")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if used > 0 {
+                Text(policy.maxExtensionsPerDay.map { "\(used) von \($0) Verlängerungen genutzt" } ?? "\(used)× verlängert")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if ready, status == .blocked(.rule(rule.id)), rule.permitsUnlock() {
+                if policy.allowLearningApp && policy.hasLearningApps {
+                    LearningRewardButton(rule: rule)
+                    LearningHurdleProgress(rule: rule)
+                }
+                if let until = offer.waitUntil {
+                    Label("Nächste Hürde ab \(until.formatted(date: .omitted, time: .shortened)) Uhr", systemImage: "clock")
+                        .font(.footnote).foregroundStyle(Color.ember)
+                } else if NudgeEngine.canStartChallenge(for: .rule(rule.id), config: app.config, state: app.runtimeState) {
+                    if policy.allowCode || policy.allowEmojiCode || policy.allowNFC || policy.allowQR {
+                        if rule.adaptiveHurdles == true && offer.level > 0 {
+                            Text("Schnelle Wiederholung · Stufe \(offer.level + 1)").font(.footnote).foregroundStyle(Color.ember)
+                        }
+                        UnlockButton(target: .rule(rule.id), minutes: offer.minutes)
+                    }
+                } else {
+                    Text(policy.maxExtensionsPerDay.map { used >= $0 } == true ?
+                         "Alle Hürden für heute genutzt." : "Wähle eine verfügbare Hürde.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .padding(.vertical, 2)
+        }.paperCard()
+    }
+    private var statusLabel: some View {
+        Text(label).font(.subheadline.bold()).foregroundStyle(tint)
+    }
+    private var limit: some View {
+        Text(rule.weeklyPlan != nil && rule.period() == nil ? "Wochenplan" : rule.limitLabel).font(.subheadline).foregroundStyle(.secondary)
+    }
+}
 
+private struct UnlockButton: View {
+    @Environment(AppState.self) private var app
+    let target: UnlockTarget
+    let minutes: Int
+    var body: some View {
+        Button { app.startUnlockChallenge(for: target) } label: {
+            Label("+\(minutes) Min. freischalten", systemImage: "key.fill")
+                .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 5)
+        }.buttonStyle(.borderedProminent)
+    }
+}
+
+struct BudgetCard: View {
+    @Environment(AppState.self) private var app
+    let edit: () -> Void
+    var body: some View {
+        let budget = app.config.sharedBudget
+        let state = app.runtimeState
+        let active = NudgeEngine.isSharedBudgetInScope(app.config, activeZoneIDs: state.activeZoneIDs)
+        let status = !active ? "Zurzeit inaktiv" : state.isSharedBudgetTemporarilyUnlocked() ? "Bonus aktiv" :
+            state.sharedBudgetLimitReached ? "Aufgebraucht" : "Gemeinsam für alle verknüpften Regeln"
+        VStack(spacing: 14) {
             Button {
-                appState.showSettingsLockSheet = true
+                if app.isSettingsLocked { app.protectionSheet = .all } else { edit() }
             } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: appState.isSettingsLocked ? "lock.shield.fill" : "lock.open.fill")
-                        .font(.title3)
-                        .foregroundStyle(appState.isSettingsLocked ? .green : .orange)
-                        .frame(width: 32)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(appState.isSettingsLocked ? "Einstellungen gesperrt" : "Einstellungen einloggen")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                        Text(appState.isSettingsLocked
-                             ? "Noch \(appState.config.settingsLock.remainingDescription()) geschützt · Tippen für Notfall-Code"
-                             : "Schütze deine Regeln für 12 Std. bis 7 Tage vor dir selbst")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
+                ActionRow(icon: "circle.grid.2x2.fill", title: budget.isEnabled ? "Tagesbudget · \(budget.dailyLimitMinutes) Min." : "Tagesbudget einrichten",
+                          detail: budget.isEnabled ? status : "Mehrere Regeln mit einem Limit verbinden")
+            }.buttonStyle(.plain)
+            if app.familyControlsStatus == .approved,
+               NudgeEngine.canStartChallenge(for: .sharedBudget, config: app.config, state: state) {
+                UnlockButton(target: .sharedBudget, minutes: budget.unlockPolicy.extensionMinutes)
             }
-        } header: {
-            Text("Aktueller Status")
+        }.paperCard()
+    }
+}
+
+struct LearningDayCard: View {
+    @Environment(AppState.self) private var app
+    private var state: DailyRuntimeState { app.runtimeState }
+    private var goal: Int { app.config.learningGoal }
+    private var minutes: Int { state.learnedMinutes ?? 0 }
+
+    private var detail: String {
+        if state.learningTrackingFailed == true { return "Lernzeit konnte nicht erfasst werden. Ziehe zum Aktualisieren nach unten." }
+        if let reset = state.learningReset {
+            let name = app.config.rules.first { $0.id == reset.ruleID }?.name ?? "eine Regel"
+            return "Heute eingelöst für \(name) · +\(reset.minutes) Min."
         }
+        guard goal > 0 else { return "Die Lernhürden deiner Regeln bleiben aktiv." }
+        if !app.config.rules.contains(where: \.canUseLearningReset) {
+            return "Für den Tagesbonus brauchst du eine Regel mit Apps aus der Bildschirmzeit-Auswahl."
+        }
+        if state.hasLearningCredit(in: app.config) {
+            if state.sharedBudgetLimitReached && !state.isSharedBudgetTemporarilyUnlocked() {
+                return "Bonus bereit. Ein aufgebrauchtes Tagesbudget gilt weiterhin."
+            }
+            return "Bonus bereit. Löse ihn bis Mitternacht bei einer gesperrten Lernregel ein."
+        }
+        return "Noch \(goal - minutes) Min. bis zum einmaligen Tagesbonus."
     }
 
-    // MARK: - Active Rules
-
-    private var activeRulesSection: some View {
-        Section {
-            if appState.config.rules.isEmpty {
-                ContentUnavailableView(
-                    "Noch keine Regeln",
-                    systemImage: "hourglass",
-                    description: Text("Lege im Tab „Regeln“ deine erste Regel an – z. B. YouTube & X zuhause auf 30 Min. begrenzen.")
-                )
-            } else {
-                ForEach(appState.config.rules.filter(\.isEnabled)) { rule in
-                    ruleStatusRow(rule)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack(spacing: 12) {
+                SymbolTile(name: state.hasLearningCredit(in: app.config) ? "gift.fill" : "book.fill")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Heute gelernt").font(.subheadline).foregroundStyle(.secondary)
+                    Text(minutes >= 15 ? "Mind. \(minutes) Min." : "\(minutes) Min.")
+                        .font(.system(.title2, design: .rounded, weight: .bold)).monospacedDigit()
+                }
+                Spacer()
+                if goal > 0 {
+                    Label("\(goal) Min.", systemImage: minutes >= goal ? "checkmark.circle.fill" : "target")
+                        .font(.subheadline.bold()).foregroundStyle(Color.accentColor)
                 }
             }
-        } header: {
-            Text("Regeln heute")
+            if goal > 0 {
+                ProgressView(value: Double(min(minutes, goal)), total: Double(goal))
+                    .accessibilityLabel("Lernziel")
+            }
+            Text(detail).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+        }.paperCard()
+    }
+}
+
+struct LearningRewardButton: View {
+    @Environment(AppState.self) private var app
+    let rule: ScreenTimeRule
+    @State private var confirm = false
+
+    var body: some View {
+        if app.familyControlsStatus == .approved && app.runtimeState.canRedeemLearningCredit(for: rule, in: app.config) {
+            Button { confirm = true } label: {
+                Label("Lernbonus · +\(rule.learningReward) Min.", systemImage: "gift.fill")
+                    .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .confirmationDialog("Lernbonus für „\(rule.name)“ nutzen?", isPresented: $confirm, titleVisibility: .visible) {
+                Button("+\(rule.learningReward) Min. einlösen") { app.useLearningCredit(for: rule) }
+            } message: {
+                Text("Du kannst den Bonus heute nur einmal nutzen. Danach gilt wieder die normale Lernhürde. Dein gemeinsames Tagesbudget bleibt bestehen.")
+            }
         }
     }
+}
 
-    private func ruleStatusRow(_ rule: ScreenTimeRule) -> some View {
-        let inScope = NudgeEngine.isRuleInScope(rule, activeZoneIDs: appState.runtimeState.activeZoneIDs)
-        let shielded = NudgeEngine.isRuleCurrentlyShielded(
-            rule,
-            config: appState.config,
-            state: appState.runtimeState
-        )
-        let unlocked = appState.runtimeState.isRuleTemporarilyUnlocked(rule.id)
-        let extensionsToday = appState.runtimeState.extensionsUsedByRule[rule.id] ?? 0
-        let zoneName = appState.config.zones.first(where: { $0.id == rule.zoneID })?.name
+struct LearningHurdleProgress: View {
+    @Environment(AppState.self) private var app
+    let rule: ScreenTimeRule
+    var body: some View {
+        let minutes = app.runtimeState.learningProgress?[rule.id] ?? 0
+        let goal = rule.unlockPolicy.learningRequiredMinutes
+        VStack(alignment: .leading, spacing: 7) {
+            Label("Seit der Sperre · \(minutes) von \(goal) Min.", systemImage: "book.fill")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Color.accentColor)
+            ProgressView(value: Double(min(minutes, goal)), total: Double(max(1, goal)))
+            Text("Danach automatisch +\(rule.unlockPolicy.extensionMinutes) Min.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
 
-        return VStack(alignment: .leading, spacing: 8) {
+private struct LiveTimeRow: View {
+    @Environment(AppState.self) private var app
+    let rule: ScreenTimeRule
+    let estimate: TimeEstimate
+    @State private var changing = false
+
+    var body: some View {
+        let showing = app.liveRuleID == rule.id
+        VStack(alignment: .leading, spacing: 8) {
+            ProgressView(value: Double(estimate.remaining), total: Double(estimate.total))
+                .accessibilityLabel("Ungefähre Restzeit")
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(rule.name)
-                        .font(.headline)
-                    HStack(spacing: 6) {
-                        if let zoneName {
-                            Label(zoneName, systemImage: "mappin")
-                        } else {
-                            Label("Überall", systemImage: "globe")
-                        }
-                        if rule.timeWindow.enabled {
-                            Text("· \(rule.timeWindow.formattedRange)")
-                        }
-                        Text("· \(rule.dailyLimitMinutes == 0 ? "Sofort gesperrt" : "\(rule.dailyLimitMinutes) Min.")")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Text("≈ \(estimate.remaining) Min. übrig").font(.headline.monospacedDigit())
+                    Text(estimate.isShared ? "Tagesbudget" : estimate.isBonus ? "Bonuszeit" : "Laut Bildschirmzeit")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-
                 Spacer()
-
-                statusBadge(inScope: inScope, shielded: shielded, unlocked: unlocked)
-            }
-
-            if extensionsToday > 0 {
-                Text("Heute bereits \(extensionsToday)x verlängert")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-
-            if rule.unlockPolicy.allowUnlock && rule.unlockPolicy.allowLearningApp && rule.unlockPolicy.hasLearningApps {
-                Label(
-                    "Lernzeit aktiv: \(rule.unlockPolicy.learningRequiredMinutes) Min. → +\(rule.unlockPolicy.extensionMinutes) Min.",
-                    systemImage: "sparkles"
-                )
-                .font(.caption)
-                .foregroundStyle(.teal)
-            }
-
-            if shielded && rule.unlockPolicy.allowUnlock {
                 Button {
-                    appState.startUnlockChallenge(for: .rule(rule.id))
+                    changing = true
+                    Task {
+                        await app.toggleLiveTime(for: rule)
+                        changing = false
+                    }
                 } label: {
-                    Label("+\(rule.unlockPolicy.extensionMinutes) Min. über Hürde freischalten", systemImage: "key.fill")
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    @ViewBuilder
-    private func statusBadge(inScope: Bool, shielded: Bool, unlocked: Bool) -> some View {
-        if shielded {
-            Text("Pausiert")
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.red.opacity(0.15), in: Capsule())
-                .foregroundStyle(.red)
-        } else if unlocked {
-            Text("Bonus aktiv")
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.orange.opacity(0.15), in: Capsule())
-                .foregroundStyle(.orange)
-        } else if inScope {
-            Text("Aktiv")
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.green.opacity(0.15), in: Capsule())
-                .foregroundStyle(.green)
-        } else {
-            Text("Inaktiv")
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.secondary.opacity(0.12), in: Capsule())
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    // MARK: - Shared Budget
-
-    private var sharedBudgetSection: some View {
-        let budget = appState.config.sharedBudget
-        let exceeded = appState.runtimeState.sharedBudgetLimitReached
-        let unlocked = appState.runtimeState.isSharedBudgetTemporarilyUnlocked()
-
-        return Section {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Gesamtbudget: \(budget.dailyLimitMinutes) Min./Tag")
-                            .font(.subheadline.weight(.semibold))
-                        Text(exceeded
-                             ? (unlocked ? "Verlängerung läuft gerade" : "Tagesbudget aufgebraucht")
-                             : "Überwacht alle Regeln mit gemeinsamem Budget")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    statusBadge(inScope: true, shielded: exceeded && !unlocked, unlocked: unlocked)
-                }
-
-                if exceeded && !unlocked && budget.unlockPolicy.allowUnlock {
-                    Button {
-                        appState.startUnlockChallenge(for: .sharedBudget)
-                    } label: {
-                        Label("+\(budget.unlockPolicy.extensionMinutes) Min. über Hürde", systemImage: "key.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                }
-            }
-            .padding(.vertical, 2)
-        } header: {
-            Text("Gemeinsames Budget")
-        }
-    }
-
-    // MARK: - Earn Rules
-
-    private var earnRulesSection: some View {
-        Section {
-            ForEach(appState.config.earnRules.filter(\.isEnabled)) { earn in
-                let earnedToday = appState.runtimeState.earnedCountByEarnRule[earn.id] ?? 0
-                HStack(spacing: 12) {
-                    Image(systemName: "sparkles")
-                        .font(.title3)
-                        .foregroundStyle(.teal)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(earn.name)
-                            .font(.subheadline.weight(.semibold))
-                        Text("\(earn.requiredMinutes) Min. lernen → +\(earn.rewardMinutes) Min. Freischaltung")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if earnedToday > 0 {
-                        Text("\(earnedToday)x")
-                            .font(.caption.weight(.bold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.teal.opacity(0.15), in: Capsule())
-                            .foregroundStyle(.teal)
-                    }
-                }
-            }
-        } header: {
-            Text("Zeit verdienen")
-        }
-    }
-
-    // MARK: - Recent Events
-
-    private var eventsSection: some View {
-        let activeMonitors = DeviceActivityCenter().activities.count
-        return Section {
-            DisclosureGroup("Letzte Ereignisse (\(appState.runtimeState.recentEvents.count))", isExpanded: $showRecentEvents) {
-                Text("Aktive Bildschirmzeit-Monitore: \(activeMonitors)")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                ForEach(appState.runtimeState.recentEvents, id: \.self) { line in
-                    Text(line)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                    Label(showing ? "Beenden" : "Live", systemImage: showing ? "stop.fill" : "wave.3.right")
+                        .font(.subheadline.bold())
+                }.buttonStyle(.bordered).disabled(changing)
+                .accessibilityLabel(showing ? "Live-Anzeige beenden" : "Restzeit in der Dynamic Island anzeigen")
             }
         }
     }

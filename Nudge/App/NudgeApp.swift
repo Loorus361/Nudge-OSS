@@ -49,13 +49,14 @@ struct NudgeApp: App {
                 .onOpenURL { url in
                     appState.handleDeepLink(url)
                 }
-                .onChange(of: scenePhase) { _, newPhase in
-                    if newPhase == .active {
-                        appState.onAppBecomeActive()
-                    }
-                }
-                .task {
+                .task(id: scenePhase) {
+                    guard scenePhase == .active else { return }
                     appState.onAppBecomeActive()
+                    while !Task.isCancelled {
+                        let delay = 60 - Calendar.current.component(.second, from: Date())
+                        do { try await Task.sleep(for: .seconds(delay)) } catch { break }
+                        appState.refreshMinute()
+                    }
                 }
         }
     }

@@ -18,12 +18,13 @@ public enum NudgeEngine {
         if let requiredZoneID = rule.zoneID, !activeZoneIDs.contains(requiredZoneID) {
             return false
         }
-        return rule.timeWindow.isCurrentlyActive(at: now)
+        return rule.period(at: now) != nil
     }
 
     public static func isSharedBudgetInScope(
         _ config: AppConfiguration,
-        activeZoneIDs: Set<UUID>
+        activeZoneIDs: Set<UUID>,
+        now: Date = Date()
     ) -> Bool {
         guard config.sharedBudget.isEnabled, config.sharedBudget.dailyLimitMinutes > 0 else {
             return false
@@ -31,7 +32,7 @@ public enum NudgeEngine {
         if let requiredZoneID = config.sharedBudget.zoneID, !activeZoneIDs.contains(requiredZoneID) {
             return false
         }
-        return !sharedBudgetRules(in: config, activeZoneIDs: activeZoneIDs).isEmpty
+        return !sharedBudgetRules(in: config, activeZoneIDs: activeZoneIDs, now: now).isEmpty
     }
 
     public static func sharedBudgetRules(
@@ -50,31 +51,7 @@ public enum NudgeEngine {
         state: DailyRuntimeState,
         now: Date = Date()
     ) -> Bool {
-        guard isRuleInScope(rule, activeZoneIDs: state.activeZoneIDs, now: now) else {
-            return false
-        }
-
-        // Check shared budget lock first
-        let blockedBySharedBudget: Bool = {
-            guard rule.includeInSharedBudget,
-                  isSharedBudgetInScope(config, activeZoneIDs: state.activeZoneIDs),
-                  state.sharedBudgetLimitReached else {
-                return false
-            }
-            return !state.isSharedBudgetTemporarilyUnlocked(now: now)
-                && !state.isRuleTemporarilyUnlocked(rule.id, now: now)
-        }()
-
-        if blockedBySharedBudget {
-            return true
-        }
-
-        // Individual rule: either instant block (dailyLimitMinutes == 0) or limit reached today
-        let ruleLimitTriggered = rule.dailyLimitMinutes == 0 || state.limitReachedRuleIDs.contains(rule.id)
-        if ruleLimitTriggered {
-            return !state.isRuleTemporarilyUnlocked(rule.id, now: now)
-        }
-
+        if case .blocked = status(of: rule, config: config, state: state, now: now) { return true }
         return false
     }
 
@@ -105,6 +82,7 @@ public enum NudgeEngine {
             }
         }
 
+        defer { NudgeLive.refresh() }
         let managedStore = ManagedSettingsStore(named: NudgeConstants.shieldStoreName)
         managedStore.shield.applications = blockedApps.isEmpty ? nil : blockedApps
         managedStore.shield.applicationCategories = blockedCategories.isEmpty ? nil : .specific(blockedCategories)
@@ -122,15 +100,16 @@ public enum NudgeEngine {
 
     /// Synchronizes all DeviceActivity schedules & usage threshold events for active rules,
     /// shared budget, and per-rule learning-app unlocks.
-    /// Pass `resetLearningMonitors: true` only when configuration changes or after a learning goal / unlock cycle finishes,
-    /// so opening Nudge does NOT accidentally reset an in-progress learning timer.
+    /// Keep learning progress unless that specific goal changed. Window callbacks
+    /// update dependent monitors without re-registering the schedule that fired.
     public static func syncSchedulesAndShields(
         store: NudgeStore = .shared,
-        resetLearningMonitors: Bool = false,
+        changedGoals: Set<UUID> = [],
+        dependenciesOnly: Bool = false,
         now: Date = Date()
     ) {
         let config = store.loadConfiguration()
-        let state = store.loadRuntimeState(now: now)
+        var state = store.mutateRuntimeState(now: now) { $0.expireBonuses(in: config, now: now) }
         let center = DeviceActivityCenter()
 
         // Preserve active temporary unlock monitors AND (unless config changed) in-progress learning monitors!
@@ -141,31 +120,50 @@ public enum NudgeEngine {
             preservedActivities.insert(NudgeConstants.sharedBudgetUnlockActivityName)
         }
 
+        for rule in config.rules where rule.isEnabled && rule.hasTargets {
+            if let zone = rule.zoneID, !state.activeZoneIDs.contains(zone) { continue }
+            for period in rule.periods { preservedActivities.insert(periodActivity(rule, period)) }
+        }
+        preservedActivities.insert(NudgeConstants.learningDay)
+        preservedActivities.insert(NudgeConstants.sharedBudgetActivityName)
+        if let reset = state.learningReset, reset.active {
+            if runningBonusIsValid(reset, config: config, center: center) {
+                preservedActivities.insert(NudgeConstants.learningBonus)
+            } else {
+                state = store.mutateRuntimeState(now: now) { $0.learningReset?.active = false }
+            }
+        }
+
         let activeLearningRuleIDs = Set(
             config.rules
                 .filter { rule in
                     rule.isEnabled
-                        && rule.unlockPolicy.allowUnlock
+                        && rule.permitsUnlock(at: now)
                         && rule.unlockPolicy.allowLearningApp
                         && rule.unlockPolicy.hasLearningApps
                         && rule.unlockPolicy.learningRequiredMinutes > 0
-                        && isRuleCurrentlyShielded(rule, config: config, state: state, now: now)
+                        && status(of: rule, config: config, state: state, now: now) == .blocked(.rule(rule.id))
                 }
                 .map(\.id)
         )
 
-        if !resetLearningMonitors {
-            for id in activeLearningRuleIDs {
-                let name = NudgeConstants.ruleLearningActivityName(forRuleID: id)
-                if center.activities.contains(name) {
-                    preservedActivities.insert(name)
-                }
+        let running = Set(center.activities)
+        for id in activeLearningRuleIDs.subtracting(changedGoals) {
+            let name = NudgeConstants.ruleLearningActivityName(forRuleID: id)
+            let period = config.rules.first { $0.id == id }?.period(at: now)?.id
+            if let period, running.contains(name),
+               center.events(for: name).keys.contains(where: { $0.rawValue.hasPrefix("session_\(period)_") }) {
+                preservedActivities.insert(name)
             }
         }
 
-        let activitiesToStop = center.activities.filter { !preservedActivities.contains($0) }
+        let activitiesToStop = running.filter { activity in
+            if dependenciesOnly && !activity.rawValue.hasPrefix("rule_learn_")
+                && !activity.rawValue.hasPrefix("unlock_") && activity != NudgeConstants.learningBonus { return false }
+            return !preservedActivities.contains(activity)
+        }
         if !activitiesToStop.isEmpty {
-            center.stopMonitoring(activitiesToStop)
+            center.stopMonitoring(Array(activitiesToStop))
         }
 
         let fullDaySchedule = DeviceActivitySchedule(
@@ -174,60 +172,15 @@ public enum NudgeEngine {
             repeats: true
         )
 
-        // 1. Individual Rules
-        for rule in config.rules where rule.isEnabled && rule.hasTargets {
-            // Only monitor rules whose location zone is active (or rules without a zone)
-            if let zoneID = rule.zoneID, !state.activeZoneIDs.contains(zoneID) {
-                continue
-            }
-
-            let activityName = NudgeConstants.activityName(forRuleID: rule.id)
-            let schedule: DeviceActivitySchedule
-            if rule.timeWindow.enabled {
-                schedule = DeviceActivitySchedule(
-                    intervalStart: rule.timeWindow.startDateComponents,
-                    intervalEnd: rule.timeWindow.endDateComponents,
-                    repeats: true
-                )
-            } else {
-                schedule = fullDaySchedule
-            }
-
-            let sel = rule.selection
-            let hasMonitoredTokens = !sel.applicationTokens.isEmpty
-                || !sel.categoryTokens.isEmpty
-                || !sel.webDomainTokens.isEmpty
-
-            var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
-            if rule.dailyLimitMinutes > 0 && hasMonitoredTokens {
-                events[NudgeConstants.limitEventName(forRuleID: rule.id)] = DeviceActivityEvent(
-                    applications: sel.applicationTokens,
-                    categories: sel.categoryTokens,
-                    webDomains: sel.webDomainTokens,
-                    threshold: DateComponents(minute: rule.dailyLimitMinutes)
-                )
-
-                if rule.warningBeforeMinutes > 0 && rule.dailyLimitMinutes > rule.warningBeforeMinutes {
-                    let warnMinute = rule.dailyLimitMinutes - rule.warningBeforeMinutes
-                    events[NudgeConstants.warnEventName(forRuleID: rule.id)] = DeviceActivityEvent(
-                        applications: sel.applicationTokens,
-                        categories: sel.categoryTokens,
-                        webDomains: sel.webDomainTokens,
-                        threshold: DateComponents(minute: warnMinute)
-                    )
-                }
-            }
-
-            do {
-                try center.startMonitoring(activityName, during: schedule, events: events)
-            } catch {
-                // Schedule might fail if time window is < 15 min; fall back to full day schedule
-                try? center.startMonitoring(activityName, during: fullDaySchedule, events: events)
-            }
+        if !dependenciesOnly {
+            syncLearningDay(config: config, store: store, center: center, schedule: fullDaySchedule, now: now)
+            installRuleSchedules(config, state: state, center: center, fullDay: fullDaySchedule, store: store, now: now)
         }
 
+        let sharedName = NudgeConstants.sharedBudgetActivityName
+        var needsShared = false
         // 2. Shared Daily Budget
-        if isSharedBudgetInScope(config, activeZoneIDs: state.activeZoneIDs) {
+        if isSharedBudgetInScope(config, activeZoneIDs: state.activeZoneIDs, now: now) {
             let participating = sharedBudgetRules(in: config, activeZoneIDs: state.activeZoneIDs, now: now)
             var apps = Set<ApplicationToken>()
             var cats = Set<ActivityCategoryToken>()
@@ -240,65 +193,54 @@ public enum NudgeEngine {
             }
 
             if !apps.isEmpty || !cats.isEmpty || !webs.isEmpty {
-                var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
+                var targets = FamilyActivitySelection()
+                targets.applicationTokens = apps
+                targets.categoryTokens = cats
+                targets.webDomainTokens = webs
                 let limit = config.sharedBudget.dailyLimitMinutes
-                events[NudgeConstants.sharedBudgetLimitEventName] = DeviceActivityEvent(
-                    applications: apps,
-                    categories: cats,
-                    webDomains: webs,
-                    threshold: DateComponents(minute: limit)
-                )
-                let warnBefore = config.sharedBudget.warningBeforeMinutes
-                if warnBefore > 0 && limit > warnBefore {
-                    events[NudgeConstants.sharedBudgetWarnEventName] = DeviceActivityEvent(
-                        applications: apps,
-                        categories: cats,
-                        webDomains: webs,
-                        threshold: DateComponents(minute: limit - warnBefore)
-                    )
+                let events = usageEvents(for: targets, total: limit, warning: config.sharedBudget.warningBeforeMinutes,
+                                         prefix: "shared", includesPast: true)
+                needsShared = true
+                if center.events(for: sharedName) != events {
+                    do {
+                        try center.startMonitoring(sharedName, during: fullDaySchedule, events: events)
+                    } catch {
+                        store.mutateRuntimeState(now: now) { $0.appendEvent("Tagesbudget konnte nicht gestartet werden.", date: now) }
+                    }
                 }
-                try? center.startMonitoring(
-                    NudgeConstants.sharedBudgetActivityName,
-                    during: fullDaySchedule,
-                    events: events
-                )
             }
         }
+        if !needsShared && running.contains(sharedName) { center.stopMonitoring([sharedName]) }
 
-        // 3. Per-Rule Learning-App Unlocks (e.g., 5 Min. Koreanisch -> unlocks THIS rule)
-        // Uses `includesPastActivity: false` so it counts fresh learning minutes from right now,
-        // and only starts if not already preserved (so opening Nudge doesn't reset progress).
-        for rule in config.rules where activeLearningRuleIDs.contains(rule.id) {
-            let activityName = NudgeConstants.ruleLearningActivityName(forRuleID: rule.id)
-            if preservedActivities.contains(activityName) {
-                continue
+        // A fresh session starts only once the individual limit is blocking.
+        store.mutateRuntimeState(now: now) { current in
+            current.learningProgress = current.learningProgress?.filter {
+                preservedActivities.contains(NudgeConstants.ruleLearningActivityName(forRuleID: $0.key))
             }
-
-            let sel = rule.unlockPolicy.learningSelection
-            let requiredMinutes = rule.unlockPolicy.learningRequiredMinutes
-
-            let event = DeviceActivityEvent(
-                applications: sel.applicationTokens,
-                categories: sel.categoryTokens,
-                webDomains: sel.webDomainTokens,
-                threshold: DateComponents(minute: requiredMinutes),
-                includesPastActivity: false
-            )
+        }
+        for rule in config.rules where activeLearningRuleIDs.contains(rule.id) {
+            let activity = NudgeConstants.ruleLearningActivityName(forRuleID: rule.id)
+            guard !preservedActivities.contains(activity) else { continue }
+            let apps = rule.unlockPolicy.learningSelection
+            guard let period = rule.period(at: now) else { continue }
+            let session = "\(period.id)_\(UUID())"
+            var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
+            for minute in 1...rule.unlockPolicy.learningRequiredMinutes {
+                events[.init("session_\(session)_\(minute)")] = DeviceActivityEvent(
+                    applications: apps.applicationTokens, categories: apps.categoryTokens, webDomains: apps.webDomainTokens,
+                    threshold: DateComponents(minute: minute), includesPastActivity: false)
+            }
             do {
-                try center.startMonitoring(
-                    activityName,
-                    during: fullDaySchedule,
-                    events: [NudgeConstants.ruleLearningGoalEventName(forRuleID: rule.id): event]
-                )
+                try center.startMonitoring(activity, during: fullDaySchedule, events: events)
             } catch {
                 store.mutateRuntimeState(now: now) { st in
-                    st.appendEvent("Lern-Monitor Fehler (\(rule.name)): \(error.localizedDescription)", date: now)
+                    st.appendEvent("Lernzeit für \(rule.name) konnte nicht gestartet werden.", date: now)
                 }
             }
         }
 
         // 4. Legacy global Earn Rules (kept for backward compatibility if any exist)
-        for earnRule in config.earnRules where earnRule.isEnabled && earnRule.hasLearningApps && earnRule.requiredMinutes > 0 {
+        for earnRule in config.earnRules where !dependenciesOnly && earnRule.isEnabled && earnRule.hasLearningApps && earnRule.requiredMinutes > 0 {
             let sel = earnRule.learningSelection
             let earnedSoFar = state.earnedCountByEarnRule[earnRule.id] ?? 0
             let nextThresholdMinutes = (earnedSoFar + 1) * earnRule.requiredMinutes
@@ -321,16 +263,17 @@ public enum NudgeEngine {
 
     // MARK: - Temporary Unlock Execution (after Nudge Challenge or Earn Goal)
 
-    /// Grants a temporary unlock for `minutes` of active usage (tracked reliably in the background
-    /// via `DeviceActivityEvent(..., includesPastActivity: false)` so even 5-10 min unlocks re-lock automatically).
+    /// Count new usage only, starting when the user earns the extension.
+    @discardableResult
     public static func grantTemporaryUnlock(
         for target: UnlockTarget,
         minutes: Int,
         reason: String,
         countAsExtension: Bool,
+        learningGoal: Bool = false,
         store: NudgeStore = .shared,
         now: Date = Date()
-    ) {
+    ) -> Bool {
         let safeMinutes = max(1, minutes)
         let config = store.loadConfiguration()
         let center = DeviceActivityCenter()
@@ -347,43 +290,52 @@ public enum NudgeEngine {
 
         switch target {
         case .rule(let ruleID):
-            guard let rule = config.rules.first(where: { $0.id == ruleID }) else { return }
+            guard let rule = config.rules.first(where: { $0.id == ruleID }) else { return false }
+            guard status(of: rule, config: config, state: store.loadRuntimeState(now: now), now: now) == .blocked(target) else { return false }
+            guard rule.permitsUnlock(at: now) else { return false }
             let sel = rule.selection
+            let activity = NudgeConstants.unlockActivityName(forRuleID: ruleID)
+            if rule.hasMeasuredTargets {
+                let events = usageEvents(for: sel, total: safeMinutes, prefix: "extra-\(UUID())", includesPast: false)
+                do {
+                    try center.startMonitoring(activity, during: fullDayOnce, events: events)
+                } catch {
+                    store.mutateRuntimeState(now: now) { state in
+                        state.appendEvent("Freischaltung für \(rule.name) konnte nicht gestartet werden.", date: now)
+                    }
+                    return false
+                }
+            }
 
+            var granted = false
             store.mutateRuntimeState(now: now) { state in
+                guard status(of: rule, config: config, state: state, now: now) == .blocked(target) else { return }
+                guard rule.permitsUnlock(at: now) else { return }
                 if countAsExtension {
+                    guard canStartChallenge(for: target, config: config, state: state, now: now) else { return }
+                    let level = rule.offer(in: state, now: now).level
+                    if state.repeatsByRule == nil { state.repeatsByRule = [:] }
+                    state.repeatsByRule?[rule.id] = RepeatHistory(level: level)
                     state.extensionsUsedByRule[ruleID, default: 0] += 1
                     state.totalExtensionsToday += 1
                 }
-                state.temporaryUnlockUntilByRule[ruleID] = fallbackExpiry
-                state.activeUsageUnlockRuleIDs.insert(ruleID)
-                state.pendingUnlockTarget = nil
-                state.appendEvent("\(rule.name): +\(safeMinutes) Min. (\(reason))", date: now)
-            }
-
-            let activity = NudgeConstants.unlockActivityName(forRuleID: ruleID)
-            center.stopMonitoring([activity, NudgeConstants.ruleLearningActivityName(forRuleID: ruleID)])
-
-            if !sel.applicationTokens.isEmpty || !sel.categoryTokens.isEmpty || !sel.webDomainTokens.isEmpty {
-                let endEvent = DeviceActivityEvent(
-                    applications: sel.applicationTokens,
-                    categories: sel.categoryTokens,
-                    webDomains: sel.webDomainTokens,
-                    threshold: DateComponents(minute: safeMinutes),
-                    includesPastActivity: false
-                )
-                try? center.startMonitoring(
-                    activity,
-                    during: fullDayOnce,
-                    events: [NudgeConstants.unlockEndEventName(forRuleID: ruleID): endEvent]
-                )
-            } else {
-                // Custom-domain-only rule: use exact wall-clock expiry
-                store.mutateRuntimeState(now: now) { state in
+                if learningGoal { state.earnedCountByEarnRule[ruleID, default: 0] += 1 }
+                state.learningProgress?[ruleID] = nil
+                if state.bonusUsage == nil { state.bonusUsage = [:] }
+                state.bonusUsage?[ruleID] = UsageMeter(key: rule.periodKey(at: now) ?? state.dayKey, total: safeMinutes)
+                if rule.hasMeasuredTargets {
+                    state.temporaryUnlockUntilByRule[ruleID] = fallbackExpiry
+                    state.activeUsageUnlockRuleIDs.insert(ruleID)
+                } else {
                     state.temporaryUnlockUntilByRule[ruleID] = now.addingTimeInterval(Double(safeMinutes) * 60)
                     state.activeUsageUnlockRuleIDs.remove(ruleID)
                 }
+                state.pendingUnlockTarget = nil
+                state.appendEvent("\(rule.name): +\(safeMinutes) Min. (\(reason))", date: now)
+                granted = true
             }
+            guard granted else { return false }
+            center.stopMonitoring([NudgeConstants.ruleLearningActivityName(forRuleID: ruleID)])
 
         case .sharedBudget:
             let stateBefore = store.loadRuntimeState(now: now)
@@ -398,34 +350,30 @@ public enum NudgeEngine {
                 webs.formUnion(sel.webDomainTokens)
             }
 
+            guard !apps.isEmpty || !cats.isEmpty || !webs.isEmpty else { return false }
+            var targets = FamilyActivitySelection()
+            targets.applicationTokens = apps
+            targets.categoryTokens = cats
+            targets.webDomainTokens = webs
+            let events = usageEvents(for: targets, total: safeMinutes, prefix: "sharedExtra-\(UUID())", includesPast: false)
+            do {
+                try center.startMonitoring(NudgeConstants.sharedBudgetUnlockActivityName, during: fullDayOnce, events: events)
+            } catch { return false }
             store.mutateRuntimeState(now: now) { state in
                 if countAsExtension {
                     state.totalExtensionsToday += 1
                 }
+                state.sharedUsage = UsageMeter(key: "extra", total: safeMinutes)
                 state.sharedBudgetUnlockUntil = fallbackExpiry
                 state.activeSharedBudgetUsageUnlock = true
                 state.pendingUnlockTarget = nil
                 state.appendEvent("Gesamtbudget: +\(safeMinutes) Min. (\(reason))", date: now)
             }
 
-            center.stopMonitoring([NudgeConstants.sharedBudgetUnlockActivityName])
-            if !apps.isEmpty || !cats.isEmpty || !webs.isEmpty {
-                let endEvent = DeviceActivityEvent(
-                    applications: apps,
-                    categories: cats,
-                    webDomains: webs,
-                    threshold: DateComponents(minute: safeMinutes),
-                    includesPastActivity: false
-                )
-                try? center.startMonitoring(
-                    NudgeConstants.sharedBudgetUnlockActivityName,
-                    during: fullDayOnce,
-                    events: [NudgeConstants.sharedBudgetUnlockEndEventName: endEvent]
-                )
-            }
         }
 
         recomputeAndApplyShields(store: store, now: now)
+        return true
     }
 
     // MARK: - Finding Matching Shielded Rule (for ShieldConfig / ShieldAction)
@@ -448,8 +396,7 @@ public enum NudgeEngine {
             let matchesWeb = webDomain.map { sel.webDomainTokens.contains($0) } ?? false
             if matchesApp || matchesCat || matchesWeb {
                 // If shared budget is the reason this rule is blocked, point to shared budget if individual rule hasn't hit its own limit
-                let individualHit = rule.dailyLimitMinutes == 0 || state.limitReachedRuleIDs.contains(rule.id)
-                if !individualHit && rule.includeInSharedBudget && state.sharedBudgetLimitReached {
+                if status(of: rule, config: config, state: state, now: now) == .blocked(.sharedBudget) {
                     return (
                         .sharedBudget,
                         "Gemeinsames Tagesbudget",
@@ -457,16 +404,19 @@ public enum NudgeEngine {
                         state.totalExtensionsToday
                     )
                 }
+                var policy = rule.unlockPolicy
+                policy.allowUnlock = rule.permitsUnlock(at: now)
+                policy.extensionMinutes = rule.offer(in: state, now: now).minutes
                 return (
                     .rule(rule.id),
                     rule.name,
-                    rule.unlockPolicy,
+                    policy,
                     state.extensionsUsedByRule[rule.id] ?? 0
                 )
             }
         }
 
-        if state.sharedBudgetLimitReached {
+        if canStartChallenge(for: .sharedBudget, config: config, state: state, now: now) {
             return (
                 .sharedBudget,
                 "Gemeinsames Tagesbudget",

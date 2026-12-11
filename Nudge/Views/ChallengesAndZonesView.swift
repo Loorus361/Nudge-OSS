@@ -13,19 +13,51 @@ struct ChallengesAndZonesView: View {
     @State private var showTagNamingSheet = false
     @State private var showQRCodeSheet = false
     @State private var showCustomQRScanner = false
+    @State private var showPermissions = false
+    @State private var replaceQR = false
     @State private var showGrayscaleTip = false
     @State private var scanErrorMessage: String?
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Button { showPermissions = true } label: {
+                        ActionRow(icon: "gearshape.fill", title: "Freigaben", detail: "Bildschirmzeit, Hinweise & Standort")
+                    }.buttonStyle(.plain)
+                    Button { appState.protectionSheet = .all } label: {
+                        ActionRow(icon: appState.isSettingsLocked ? "lock.fill" : "lock.open.fill",
+                                  title: "Komplettsperre",
+                                  detail: appState.isSettingsLocked ? "Noch \(appState.config.settingsLock.remainingDescription())" : "Änderungen für 12 Stunden bis 7 Tage sperren",
+                                  tint: .ember)
+                    }.buttonStyle(.plain)
+                }
+
+                Section {
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Tippe unter „Heute“ bei einer aktiven Regel auf „Live“. Die Restzeit erscheint auf dem Sperrbildschirm und in der Dynamic Island.")
+                            Text("Die Anzeige folgt der von iOS gemeldeten Nutzung. Sie kann etwas nachlaufen und bleibt beim App-Wechsel sichtbar.")
+                            Text("Automatisch ein- und ausblenden").font(.headline)
+                            Text("1. Öffne Kurzbefehle → Automation → + → App. Wähle die Apps der Regel und „Wird geöffnet“.")
+                            Text("2. Wähle „Sofort ausführen“ und die Nudge-Aktion „Restzeit anzeigen“. Wähle die passende Regel.")
+                            Text("3. Erstelle eine zweite Automation für „Wird geschlossen“ mit „Restzeit ausblenden“ und derselben Regel.")
+                            Text("Die Automationen gelten für Apps. Einzelne Webseiten lösen sie nicht aus.")
+                        }.font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
+                    } label: {
+                        Label("Restzeit in der Dynamic Island", systemImage: "hourglass")
+                    }
+                }
+
                 // MARK: Location Zones
                 Section {
                     ForEach(appState.config.zones) { zone in
                         let isInside = appState.runtimeState.activeZoneIDs.contains(zone.id)
                         Button {
                             if appState.isSettingsLocked {
-                                appState.showSettingsLockSheet = true
+                                appState.protectionSheet = .all
+                            } else if let protected = appState.protectedRules.first(where: { $0.zoneID == zone.id }) {
+                                appState.protectionSheet = .rule(protected.id)
                             } else {
                                 editingZone = zone
                             }
@@ -43,7 +75,7 @@ struct ChallengesAndZonesView: View {
                                         .foregroundStyle(isInside ? .green : .secondary)
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right")
+                                Image(systemName: appState.protectedRules.contains { $0.zoneID == zone.id } ? "lock.fill" : "chevron.right")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.tertiary)
                             }
@@ -52,16 +84,16 @@ struct ChallengesAndZonesView: View {
 
                     Button {
                         if appState.isSettingsLocked {
-                            appState.showSettingsLockSheet = true
+                            appState.protectionSheet = .all
                         } else {
                             appState.locationManager.requestOneTimeLocation()
                             isCreatingZone = true
                         }
                     } label: {
-                        Label("Ort hinzufügen (z. B. Zuhause, Arbeit)", systemImage: "plus.circle.fill")
+                        Label("Ort hinzufügen", systemImage: "plus.circle.fill")
                     }
                 } header: {
-                    Text("Orte (Standort-Zonen)")
+                    Text("Orte")
                 }
 
                 // MARK: NFC Tags
@@ -80,17 +112,24 @@ struct ChallengesAndZonesView: View {
                     }
                     .onDelete { offsets in
                         guard !appState.isSettingsLocked else {
-                            appState.showSettingsLockSheet = true
+                            appState.protectionSheet = .all
                             return
                         }
-                        for index in offsets {
-                            appState.deleteNFCTag(appState.config.nfcTags[index])
+                        let tags = offsets.map { appState.config.nfcTags[$0] }
+                        for tag in tags {
+                            if let protected = appState.tagProtection(for: tag.id) {
+                                appState.protectionSheet = .rule(protected.id)
+                                return
+                            }
+                        }
+                        for tag in tags {
+                            appState.deleteNFCTag(tag)
                         }
                     }
 
                     Button {
                         if appState.isSettingsLocked {
-                            appState.showSettingsLockSheet = true
+                            appState.protectionSheet = .all
                         } else {
                             scanNewNFCTag()
                         }
@@ -100,7 +139,7 @@ struct ChallengesAndZonesView: View {
                 } header: {
                     Text("NFC-Tags")
                 } footer: {
-                    Text("Funktioniert mit jedem beliebigen NFC-Sticker oder -Tag. Leg einen z. B. in den Flur oder ins Bad, damit du zum Freischalten aufstehen musst.")
+                    Text("Lege einen Tag in den Flur. Dann musst du zum Freischalten aufstehen.")
                 }
 
                 // MARK: QR Code
@@ -108,22 +147,24 @@ struct ChallengesAndZonesView: View {
                     Button {
                         showQRCodeSheet = true
                     } label: {
-                        Label("Meinen QR-Code anzeigen / drucken", systemImage: "qrcode")
+                        Label("QR-Code anzeigen und teilen", systemImage: "qrcode")
                     }
 
                     Button {
                         if appState.isSettingsLocked {
-                            appState.showSettingsLockSheet = true
+                            appState.protectionSheet = .all
+                        } else if let protected = appState.qrProtection {
+                            appState.protectionSheet = .rule(protected.id)
                         } else {
                             showCustomQRScanner = true
                         }
                     } label: {
-                        Label("Eigenen vorhandenen QR-Code einlernen", systemImage: "qrcode.viewfinder")
+                        Label("Anderen QR-Code scannen", systemImage: appState.qrProtection == nil ? "qrcode.viewfinder" : "lock.fill")
                     }
                 } header: {
                     Text("QR-Code-Hürde")
                 } footer: {
-                    Text("Du kannst den generierten QR-Code ausdrucken oder einfach einen bestehenden QR-Code (z. B. auf einem Buch im Regal) einlernen.")
+                    Text("Drucke deinen Code aus oder verwende einen QR-Code, den du schon hast.")
                 }
 
                 // MARK: Test Challenges
@@ -173,7 +214,9 @@ struct ChallengesAndZonesView: View {
                     Text("Optionaler Bonus")
                 }
             }
-            .navigationTitle("Hürden & Orte")
+            .nudgeForm()
+            .navigationTitle("Einrichtung")
+            .sheet(isPresented: $showPermissions) { PermissionsView() }
             .sheet(item: $editingZone) { zone in
                 ZoneEditorView(zone: zone, defaultLocation: appState.locationManager.lastLocation)
             }
@@ -224,6 +267,10 @@ struct ChallengesAndZonesView: View {
                 let tagID = try await nfcScanner.scanTag(
                     prompt: "Halte deinen neuen NFC-Tag an die Oberkante deines iPhones."
                 )
+                if let existing = appState.config.nfcTags.first(where: { $0.tagIdentifier == tagID }) {
+                    scanErrorMessage = "Dieser Tag ist bereits als „\(existing.name)“ gespeichert."
+                    return
+                }
                 pendingScannedTagID = tagID
                 newTagName = ""
                 newTagZoneID = appState.config.zones.first?.id
@@ -317,9 +364,10 @@ struct ChallengesAndZonesView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal)
 
-                if !appState.isSettingsLocked {
-                    Button("Neuen Zufalls-QR-Code erzeugen") {
-                        appState.updateQRConfig(QRUnlockConfig())
+                if !appState.isSettingsLocked && appState.qrProtection == nil {
+                    Button("Neuen QR-Code erzeugen") { replaceQR = true }
+                    .confirmationDialog("Dein bisheriger Code funktioniert danach nicht mehr.", isPresented: $replaceQR, titleVisibility: .visible) {
+                        Button("Code ersetzen", role: .destructive) { appState.updateQRConfig(QRUnlockConfig()) }
                     }
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -336,6 +384,6 @@ struct ChallengesAndZonesView: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 }

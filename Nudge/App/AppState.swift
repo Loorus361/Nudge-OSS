@@ -10,9 +10,10 @@ struct ActiveChallengeContext: Identifiable, Sendable {
     let title: String
     let extensionMinutes: Int
     let challenge: GeneratedChallenge
-    let learningAlternativeMinutes: Int?
     let isTestMode: Bool
-    let isEmergencySettingsUnlock: Bool
+    let emergencyScope: ProtectionScope?
+    var periodKey: String?
+    var isEmergencySettingsUnlock: Bool { emergencyScope != nil }
 }
 
 @MainActor
@@ -25,8 +26,11 @@ final class AppState {
     var familyControlsStatus: AuthorizationStatus = AuthorizationCenter.shared.authorizationStatus
     var notificationStatus: UNAuthorizationStatus = .notDetermined
     var activeChallenge: ActiveChallengeContext?
-    var showSettingsLockSheet = false
+    var protectionSheet: ProtectionScope?
+    private var pendingEmergencyScope: ProtectionScope?
+    private var protectionClock = Date()
     var statusBannerMessage: String?
+    var liveRuleID: UUID?
 
     let locationManager = LocationZoneManager()
     private let store = NudgeStore.shared
@@ -42,10 +46,52 @@ final class AppState {
     }
 
     var isSettingsLocked: Bool {
-        config.settingsLock.isLocked()
+        config.settingsLock.isLocked(at: protectionClock)
+    }
+
+    func protection(for id: UUID) -> ProtectionScope? {
+        config.protection(for: id, at: protectionClock)
+    }
+
+    var protectedRules: [ScreenTimeRule] {
+        config.protectedRules(at: protectionClock)
+    }
+
+    func deadline(for scope: ProtectionScope) -> Date? {
+        config.settingsLock.deadline(for: scope, at: protectionClock)
+    }
+
+    var qrProtection: ScreenTimeRule? {
+        protectedRules.first { $0.unlockPolicy.allowUnlock && $0.unlockPolicy.allowQR }
+    }
+
+    func tagProtection(for id: UUID) -> ScreenTimeRule? {
+        protectedRules.first { rule in
+            let policy = rule.unlockPolicy
+            return policy.allowUnlock && policy.allowNFC &&
+                config.tags(for: rule, at: protectionClock).contains { $0.id == id }
+        }
+    }
+
+    func toggleLiveTime(for rule: ScreenTimeRule) async {
+        if NudgeLive.currentID == rule.id {
+            await NudgeLive.stop(rule.id)
+            liveRuleID = nil
+            return
+        }
+        do {
+            if try await NudgeLive.start(rule.id) {
+                liveRuleID = rule.id
+            } else {
+                statusBannerMessage = "Für diese Regel läuft gerade kein Zeitlimit."
+            }
+        } catch {
+            statusBannerMessage = "Live-Anzeige nicht verfügbar. Prüfe die Live-Aktivitäten in den iPhone-Einstellungen."
+        }
     }
 
     func onAppBecomeActive() {
+        liveRuleID = NudgeLive.currentID
         reloadStateFromStore()
         familyControlsStatus = AuthorizationCenter.shared.authorizationStatus
         locationManager.syncMonitoredZones(config.zones)
@@ -54,13 +100,34 @@ final class AppState {
         }
         NudgeEngine.syncSchedulesAndShields(store: store)
 
+        runtimeState = store.loadRuntimeState()
+
         // If the user tapped "Freischalten" on a Shield overlay, jump straight into the challenge!
-        if let pending = runtimeState.pendingUnlockTarget, activeChallenge == nil {
+        if let target = activeChallenge?.target,
+           !NudgeEngine.canStartChallenge(for: target, config: config, state: runtimeState) {
+            activeChallenge = nil
+        }
+        if let pending = runtimeState.pendingUnlockTarget, activeChallenge == nil, protectionSheet == nil {
             startUnlockChallenge(for: pending)
         }
     }
 
+    func refreshMinute() {
+        liveRuleID = NudgeLive.currentID
+        protectionClock = Date()
+        let previous = runtimeState
+        runtimeState = store.loadRuntimeState()
+        if previous.dayKey != runtimeState.dayKey {
+            NudgeEngine.syncSchedulesAndShields(store: store)
+            reloadStateFromStore()
+        } else if !previous.temporaryUnlockUntilByRule.isEmpty ||
+            previous.sharedBudgetUnlockUntil != nil {
+            NudgeEngine.recomputeAndApplyShields(store: store)
+        }
+    }
+
     func reloadStateFromStore() {
+        protectionClock = Date()
         config = store.loadConfiguration()
         runtimeState = store.loadRuntimeState()
     }
@@ -93,16 +160,33 @@ final class AppState {
 
     // MARK: - Persistence Mutations
 
-    func saveConfiguration(_ updated: AppConfiguration, bypassLock: Bool = false) {
-        guard bypassLock || !isSettingsLocked else {
-            showSettingsLockSheet = true
+    func saveConfiguration(_ updated: AppConfiguration) {
+        if let scope = config.blockingProtection(for: updated) {
+            protectionSheet = scope
             return
         }
+        let changedGoals = updated.rules.filter { rule in
+            guard let old = config.rules.first(where: { $0.id == rule.id }) else { return false }
+            return old.unlockPolicy.learningRequiredMinutes != rule.unlockPolicy.learningRequiredMinutes
+                || old.unlockPolicy.learningSelection != rule.unlockPolicy.learningSelection
+        }.map(\.id)
         config = updated
         store.saveConfiguration(updated)
         locationManager.syncMonitoredZones(updated.zones)
-        NudgeEngine.syncSchedulesAndShields(store: store, resetLearningMonitors: true)
+        NudgeEngine.syncSchedulesAndShields(store: store, changedGoals: Set(changedGoals))
         reloadStateFromStore()
+    }
+
+    func useLearningCredit(for rule: ScreenTimeRule) {
+        guard familyControlsStatus == .approved else { return }
+        let granted = NudgeEngine.redeemLearningCredit(for: rule.id, store: store)
+        reloadStateFromStore()
+        if granted {
+            if activeChallenge?.target == .rule(rule.id) { activeChallenge = nil }
+            statusBannerMessage = "Lernbonus für \(rule.name) · +\(rule.learningReward) Min."
+        } else {
+            statusBannerMessage = "Der Lernbonus konnte gerade nicht gestartet werden."
+        }
     }
 
     func upsertRule(_ rule: ScreenTimeRule) {
@@ -171,12 +255,6 @@ final class AppState {
         saveConfiguration(updated)
     }
 
-    func updateSharedBudget(_ budget: SharedBudgetConfig) {
-        var updated = config
-        updated.sharedBudget = budget
-        saveConfiguration(updated)
-    }
-
     func updateQRConfig(_ qr: QRUnlockConfig) {
         var updated = config
         updated.qrConfig = qr
@@ -185,28 +263,56 @@ final class AppState {
 
     // MARK: - Settings Lock-In
 
-    func lockSettings(forHours hours: Int) {
-        var updated = config
-        updated.settingsLock.lockedUntil = Date().addingTimeInterval(Double(hours) * 3600)
-        saveConfiguration(updated, bypassLock: true)
-        store.mutateRuntimeState { state in
-            state.appendEvent("Einstellungen für \(hours) Std. gesperrt")
-        }
-        reloadStateFromStore()
+    func protect(_ scope: ProtectionScope, until date: Date) {
+        let now = Date()
+        guard date > now, !config.settingsLock.isLocked(at: now),
+              config.settingsLock.deadline(for: scope, at: now) == nil else { return }
+        if case .rule(let id) = scope, !config.rules.contains(where: { $0.id == id }) { return }
+        setProtection(scope, until: date)
     }
 
-    func startEmergencySettingsUnlock() {
-        let challenge = NudgeChallengeGenerator.generateEmergencySettingsChallenge(
-            length: config.settingsLock.emergencyCodeLength
-        )
+    // Only metadata changes. Do not restart ongoing learning and usage timers.
+    private func setProtection(_ scope: ProtectionScope, until date: Date?) {
+        let name: String
+        switch scope {
+        case .all: name = "Alle Einstellungen"
+        case .rule(let id):
+            guard let rule = config.rules.first(where: { $0.id == id }) else { return }
+            name = "Regel „\(rule.name)“"
+        }
+        config.setProtection(scope, until: date)
+        store.saveConfiguration(config)
+        protectionClock = Date()
+        let message = name + (date == nil ? " entsperrt" : " geschützt")
+        runtimeState = store.mutateRuntimeState { $0.appendEvent(message) }
+        statusBannerMessage = message
+    }
+
+    func requestEmergencyUnlock(_ scope: ProtectionScope) {
+        pendingEmergencyScope = scope
+        protectionSheet = nil
+    }
+
+    func protectionSheetDismissed() {
+        guard let scope = pendingEmergencyScope else { return }
+        pendingEmergencyScope = nil
+        guard config.settingsLock.deadline(for: scope) != nil else { return }
+        let title: String
+        switch scope {
+        case .all: title = "Einstellungen entsperren"
+        case .rule(let id):
+            guard !config.settingsLock.isLocked(), let rule = config.rules.first(where: { $0.id == id }) else { return }
+            title = "„\(rule.name)“ entsperren"
+        }
         activeChallenge = ActiveChallengeContext(
             target: nil,
-            title: "Einstellungen entsperren",
+            title: title,
             extensionMinutes: 0,
-            challenge: challenge,
-            learningAlternativeMinutes: nil,
+            challenge: NudgeChallengeGenerator.generateEmergencySettingsChallenge(
+                length: config.settingsLock.emergencyCodeLength
+            ),
             isTestMode: false,
-            isEmergencySettingsUnlock: true
+            emergencyScope: scope
         )
     }
 
@@ -234,46 +340,34 @@ final class AppState {
 
     func startUnlockChallenge(for target: UnlockTarget) {
         reloadStateFromStore()
+        guard activeChallenge == nil else { return }
+        guard NudgeEngine.canStartChallenge(for: target, config: config, state: runtimeState) else {
+            statusBannerMessage = "Für diese Sperre ist gerade keine Verlängerung verfügbar."
+            clearPendingTarget()
+            return
+        }
         switch target {
         case .rule(let ruleID):
             guard let rule = config.rules.first(where: { $0.id == ruleID }) else { return }
-            guard rule.unlockPolicy.allowUnlock else {
-                statusBannerMessage = "Für „\(rule.name)“ ist die Freischaltung deaktiviert."
-                clearPendingTarget()
-                return
-            }
-            let usedToday = runtimeState.extensionsUsedByRule[ruleID] ?? 0
-            if let maxExt = rule.unlockPolicy.maxExtensionsPerDay, usedToday >= maxExt {
-                statusBannerMessage = "Maximale Verlängerungen (\(maxExt)) für heute erreicht."
-                clearPendingTarget()
-                return
-            }
+            let offer = rule.offer(in: runtimeState)
             let challenge = NudgeChallengeGenerator.generate(
                 policy: rule.unlockPolicy,
-                extensionCountToday: usedToday,
-                availableTags: config.nfcTags,
+                extensionCountToday: offer.level,
+                availableTags: config.tags(for: rule),
                 qrConfig: config.qrConfig
             )
-            let learningAlt: Int? = (rule.unlockPolicy.allowLearningApp && rule.unlockPolicy.hasLearningApps)
-                ? rule.unlockPolicy.learningRequiredMinutes
-                : nil
             activeChallenge = ActiveChallengeContext(
                 target: target,
                 title: rule.name,
-                extensionMinutes: rule.unlockPolicy.extensionMinutes,
+                extensionMinutes: offer.minutes,
                 challenge: challenge,
-                learningAlternativeMinutes: learningAlt,
                 isTestMode: false,
-                isEmergencySettingsUnlock: false
+                emergencyScope: nil,
+                periodKey: rule.periodKey(at: Date())
             )
 
         case .sharedBudget:
             let policy = config.sharedBudget.unlockPolicy
-            guard policy.allowUnlock else {
-                statusBannerMessage = "Freischaltung fürs Tagesbudget ist deaktiviert."
-                clearPendingTarget()
-                return
-            }
             let challenge = NudgeChallengeGenerator.generate(
                 policy: policy,
                 extensionCountToday: runtimeState.totalExtensionsToday,
@@ -285,9 +379,8 @@ final class AppState {
                 title: "Gemeinsames Tagesbudget",
                 extensionMinutes: policy.extensionMinutes,
                 challenge: challenge,
-                learningAlternativeMinutes: nil,
                 isTestMode: false,
-                isEmergencySettingsUnlock: false
+                emergencyScope: nil
             )
         }
     }
@@ -313,9 +406,8 @@ final class AppState {
             title: "Test-Hürde",
             extensionMinutes: 10,
             challenge: challenge,
-            learningAlternativeMinutes: nil,
             isTestMode: true,
-            isEmergencySettingsUnlock: false
+            emergencyScope: nil
         )
     }
 
@@ -323,15 +415,9 @@ final class AppState {
         guard let context = activeChallenge else { return }
         activeChallenge = nil
 
-        if context.isEmergencySettingsUnlock {
-            var updated = config
-            updated.settingsLock.lockedUntil = nil
-            saveConfiguration(updated, bypassLock: true)
-            store.mutateRuntimeState { state in
-                state.appendEvent("Einstellungen per Notfall-Code entsperrt")
-            }
-            reloadStateFromStore()
-            statusBannerMessage = "Einstellungen wurden entsperrt."
+        if let scope = context.emergencyScope {
+            guard scope == .all || !config.settingsLock.isLocked() else { return }
+            setProtection(scope, until: nil)
             return
         }
 
@@ -341,7 +427,18 @@ final class AppState {
         }
 
         if let target = context.target {
-            NudgeEngine.grantTemporaryUnlock(
+            reloadStateFromStore()
+            if case .rule(let id) = target, context.periodKey != config.rules.first(where: { $0.id == id })?.periodKey(at: Date()) {
+                statusBannerMessage = "Der Zeitraum hat sich geändert. Bitte öffne die Regel erneut."
+                clearPendingTarget()
+                return
+            }
+            guard NudgeEngine.canStartChallenge(for: target, config: config, state: runtimeState) else {
+                statusBannerMessage = "Diese Sperre hat sich inzwischen geändert."
+                clearPendingTarget()
+                return
+            }
+            let granted = NudgeEngine.grantTemporaryUnlock(
                 for: target,
                 minutes: context.extensionMinutes,
                 reason: "Hürde gemeistert",
@@ -349,7 +446,7 @@ final class AppState {
                 store: store
             )
             reloadStateFromStore()
-            statusBannerMessage = "+\(context.extensionMinutes) Min. freigeschaltet für \(context.title)."
+            statusBannerMessage = granted ? "+\(context.extensionMinutes) Min. freigeschaltet für \(context.title)." : "Freischaltung konnte nicht gestartet werden."
         }
     }
 
@@ -358,7 +455,8 @@ final class AppState {
         clearPendingTarget()
     }
 
-    private func clearPendingTarget() {
+    func clearPendingTarget() {
+        guard store.loadRuntimeState().pendingUnlockTarget != nil else { return }
         store.mutateRuntimeState { state in
             state.pendingUnlockTarget = nil
         }

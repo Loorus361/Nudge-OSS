@@ -18,16 +18,23 @@ struct RootTabView: View {
                     Label("Regeln", systemImage: "hourglass")
                 }
 
+            HistoryView()
+                .tabItem {
+                    Label("Verlauf", systemImage: "chart.bar.fill")
+                }
+
             ChallengesAndZonesView()
                 .tabItem {
-                    Label("Hürden & Orte", systemImage: "mappin.and.ellipse")
+                    Label("Einrichtung", systemImage: "slider.horizontal.3")
                 }
         }
-        .sheet(item: $bindableState.activeChallenge) { context in
+        .sheet(item: $bindableState.activeChallenge, onDismiss: {
+            appState.clearPendingTarget()
+        }) { context in
             UnlockChallengeView(context: context)
         }
-        .sheet(isPresented: $bindableState.showSettingsLockSheet) {
-            SettingsLockSheet()
+        .sheet(item: $bindableState.protectionSheet, onDismiss: appState.protectionSheetDismissed) { scope in
+            SettingsLockSheet(scope: scope)
         }
         .overlay(alignment: .top) {
             if let message = appState.statusBannerMessage {
@@ -36,7 +43,7 @@ struct RootTabView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(Color.accentColor, in: Capsule())
+                    .background(Color.lagoon, in: RoundedRectangle(cornerRadius: 18))
                     .shadow(radius: 6, y: 3)
                     .padding(.top, 8)
                     .padding(.horizontal, 16)
@@ -58,4 +65,22 @@ struct RootTabView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: appState.statusBannerMessage)
     }
+}
+
+#Preview("Erster Start") {
+    let app = AppState()
+    app.config = AppConfiguration()
+    app.runtimeState = DailyRuntimeState()
+    return RootTabView().environment(app)
+}
+
+#Preview("Mit Regeln") {
+    let app = AppState()
+    let daily = ScreenTimeRule(name: "Social Media", customDomains: ["example.org"])
+    let focus = ScreenTimeRule(name: "Fokuszeit", customDomains: ["example.net"], dailyLimitMinutes: 0)
+    app.config = AppConfiguration(rules: [daily, focus])
+    app.familyControlsStatus = .approved
+    app.notificationStatus = .authorized
+    app.runtimeState = DailyRuntimeState()
+    return RootTabView().environment(app)
 }

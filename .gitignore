@@ -1,7 +1,19 @@
 .DS_Store
 DerivedData/
 build/
-*.xcuserdata/
+xcuserdata/
+*.xcuserstate
 *.xcscmblueprint
 .build/
 .swiftpm/
+
+# Lokale Konfiguration und Signierung
+.env
+.env.*
+*.mobileprovision
+*.p8
+*.p12
+*.key
+*.pem
+*.xcarchive/
+*.ipa

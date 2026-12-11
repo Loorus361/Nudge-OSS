@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// Thread-safe, cross-process persistence backed by App Group UserDefaults
 /// with an automatic JSON file mirror inside the App Group container.
@@ -24,7 +25,13 @@ public final class NudgeStore: @unchecked Sendable {
            let decoded = try? JSONDecoder().decode(AppConfiguration.self, from: data) {
             return decoded
         }
-        return AppConfiguration()
+        // The default QR code is random. Keep the first code even before a rule is saved.
+        let initial = AppConfiguration()
+        if readData(key: configKey, fileName: "config.json") == nil,
+           let data = try? JSONEncoder().encode(initial) {
+            writeData(data, key: configKey, fileName: "config.json")
+        }
+        return initial
     }
 
     public func saveConfiguration(_ config: AppConfiguration) {
@@ -35,10 +42,27 @@ public final class NudgeStore: @unchecked Sendable {
         writeData(data, key: configKey, fileName: "config.json")
     }
 
-    public func loadRuntimeState(now: Date = Date()) -> DailyRuntimeState {
+    // Lock the entire read/modify/write across app and extensions. The JSON file
+    // itself is replaced atomically, so use a separate stable file for the lock.
+    private func withRuntimeLock<T>(_ body: () -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
+        guard let url = containerURL?.appendingPathComponent("state.lock") else { return body() }
+        let fd = open(url.path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
+        guard fd >= 0 else { return body() }
+        defer { close(fd) }
+        while flock(fd, LOCK_EX) != 0 {
+            if errno != EINTR { return body() }
+        }
+        defer { flock(fd, LOCK_UN) }
+        return body()
+    }
 
+    public func loadRuntimeState(now: Date = Date()) -> DailyRuntimeState {
+        withRuntimeLock { readRuntimeState(now: now) }
+    }
+
+    private func readRuntimeState(now: Date) -> DailyRuntimeState {
         var state: DailyRuntimeState
         if let data = readData(key: stateKey, fileName: "state.json"),
            let decoded = try? JSONDecoder().decode(DailyRuntimeState.self, from: data) {
@@ -55,20 +79,17 @@ public final class NudgeStore: @unchecked Sendable {
         return state
     }
 
-    public func saveRuntimeState(_ state: DailyRuntimeState) {
-        lock.lock()
-        defer { lock.unlock() }
-
-        guard let data = try? JSONEncoder().encode(state) else { return }
-        writeData(data, key: stateKey, fileName: "state.json")
-    }
-
     @discardableResult
     public func mutateRuntimeState(now: Date = Date(), _ body: (inout DailyRuntimeState) -> Void) -> DailyRuntimeState {
-        var state = loadRuntimeState(now: now)
-        body(&state)
-        saveRuntimeState(state)
-        return state
+        withRuntimeLock {
+            var state = readRuntimeState(now: now)
+            let previous = state
+            body(&state)
+            if state != previous, let data = try? JSONEncoder().encode(state) {
+                writeData(data, key: stateKey, fileName: "state.json")
+            }
+            return state
+        }
     }
 
     private func readData(key: String, fileName: String) -> Data? {
