@@ -1,6 +1,8 @@
 # Nudge
 
-Nudge ist eine persönliche iPhone-App für Bildschirmzeit. Eine Regel kann mehrere Apps und Websites zusammenfassen. Du bestimmst, wann und wo ein Limit gilt und wie du nach einer Sperre Zeit zurückbekommst. [Offene Ideen](IDEEN.md) · [Prüfung auf dem iPhone](#auf-dem-iphone-prüfen)
+Nudge ist eine persönliche iPhone-App für Bildschirmzeit. Eine Regel kann mehrere Apps und Websites zusammenfassen. Du bestimmst, wann und wo ein Limit gilt und wie du nach einer Sperre Zeit zurückbekommst.
+
+[Offene Ideen](IDEEN.md) · [Prüfung auf dem iPhone](#auf-dem-iphone-prüfen)
 
 ## Die erste Regel
 
@@ -68,7 +70,7 @@ Prüfe zuerst, ob die gespeicherte Regel eingeschaltet ist. Tippe auf ihrer Kart
 
 ## Auf dem iPhone prüfen
 
-Der iOS-Build und gezielte Logikprüfungen auf dem Mac sind erfolgreich. Die folgenden Abläufe brauchen noch einen Praxistest. Verwende dafür eine ungeschützte Testregel.
+Die folgenden Abläufe brauchen noch einen Praxistest. Verwende dafür eine ungeschützte Testregel.
 
 - [ ] Zwei Apps teilen sich ein Limit. Beim Wechsel sinkt die Live-Anzeige entsprechend der gemeldeten Nutzung. Beide Kurzbefehle funktionieren.
 - [ ] Eine Verlängerung endet am Übergang zur strikten Nachtsperre. Am Wochenende gilt das eigene Limit.
@@ -85,6 +87,12 @@ Für einen reinen Build ohne Gerätestart oder Installation genügt auf dem Mac 
 xcodebuild -project Nudge.xcodeproj -scheme Nudge -destination 'generic/platform=iOS' -jobs 2 CODE_SIGNING_ALLOWED=NO build
 ```
 
-Für die Installation müssen das Apple-Entwicklerkonto, die Signierung und die Berechtigungen für Bildschirmzeit, App-Gruppe und NFC eingerichtet sein. Wähle in Xcode das gekoppelte iPhone aus. Alternativ baut und installiert `./script/install_iphone.sh` mit XcodeGen direkt auf dem Gerät iPhone. Für ein anderes Gerät kannst du `NUDGE_DEVICE` auf dessen Namen setzen.
+Für die Installation müssen das Apple-Entwicklerkonto, die Signierung und die Berechtigungen für Bildschirmzeit, App-Gruppe und NFC eingerichtet sein. Wähle in Xcode das gekoppelte iPhone aus. Ersetze vorher `org.example` projektweit durch deinen eigenen Namensraum. Registriere eine eigene App-Gruppe für die App und ihre Bildschirmzeit-Erweiterungen und passe sie auch in `NudgeConstants.swift` an. Das optionale Skript `script/install_iphone.sh` erfordert XcodeGen und den Namen oder die Kennung des Zielgeräts in `NUDGE_DEVICE`.
 
 Regeln und Tagesdaten liegen in der gemeinsamen lokalen App-Gruppe. Persönliche Xcode-Einstellungen, Gerätekennungen und Signierungsdateien gehören nicht ins Repository.
+
+## Mitarbeit und Lizenz
+
+Fehlerberichte und kleine Änderungen sind willkommen. Bitte beschreibe den Ablauf, die erwartete Wirkung und die verwendete Systemversion. Nutze erfundene Beispiele und entferne persönliche Daten aus Protokollen und Bildern.
+
+Der Quellcode steht unter der [MIT-Lizenz](LICENSE). Abhängigkeiten behalten ihre jeweiligen Lizenzen. Diese öffentliche Fassung enthält die bereinigte Entwicklungsgeschichte von Nudge. Private Konfigurationen und interne Unterlagen wurden entfernt. Frühere Aufgaben- und PR-Nummern beziehen sich auf das ursprüngliche Projekt.
